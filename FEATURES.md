@@ -2,84 +2,108 @@
 
 *Status:* `Planned` | `In Progress` | `Done`
 
-1. **Hotbar Swap / Auto-Refill** (`Planned`)
-   - Automatically refill the active hotbar slot or offhand when an item runs
-     out (all depletion triggers: consumption, tool break, dropping, etc.).
-   - Matches by item type (ignores durability/enchants).
-   - Sources: Inventory, Bundles, Shulker Boxes, Ender Chest.
+## 1. Hotbar Swap / Auto-Refill
 
-2. **Quick Item Transfer** (`Planned`)
-   - **Mouse Wheel:** Down pulls items into the player inventory; up pushes
-     items away from it (direction invertible in config):
-     - **Scroll:** 1 item at a time from the hovered stack.
-     - **`Shift` + Scroll:** All items of the same type as the hovered slot from
-       that container.
-   - **`Shift` + Left-Click Drag:** Sweep across slots to quick-move multiple
-     stacks (including different item types) in one motion.
-   - **`Space` (configurable):** Moves the entire hovered inventory (or as much
-     as fits) into the receiving inventory (hotbar untouched).
-   - Supports all containers, including special-slot blocks (e.g. Furnaces):
-     - Only inserts valid items for each slot (e.g. an egg cannot go into fuel).
-     - Prioritizes fuel over material when an item fits both (e.g. logs go into
-       fuel first, then material).
-   - **Constraint:** Does not support crafting interfaces.
+*Status:* `Planned`
 
-3. **In-Inventory Container UI (Shulker Boxes & Ender Chests)** (`Planned`)
-   - Hovering opens a floating chest-style UI alongside the vanilla tooltip,
-     with all items visible and selectable:
-     - Matches the color of the opened Shulker Box.
-     - Ender Chests use a subtle End Portal-like animated UI style instead.
-   - Client-only fallback: preview-only when the mod is not on the server.
-   - Tapping `Alt` (configurable) pins the hovered floating UI onto a stack so
-     the mouse can move into it to:
-     - Perform all normal Minecraft UI interactions (including this mod's
-       features).
-     - Hover another nested container and tap `Alt` again to pin it on top.
-   - Closing:
-     - Tapping `Alt` (when not hovering a new container) or clicking outside
-       pops only the topmost pinned UI.
-     - `Esc` / `E` closes all pinned UIs along with the inventory.
+- Automatically refill the active hotbar slot or offhand when an item runs out
+  (all depletion triggers: consumption, tool break, dropping, etc.).
+- Matches by item type (ignores durability/enchants).
+- Sources: Inventory, Bundles, Shulker Boxes, Ender Chest.
 
-4. **Inventory Auto-Sort Hotkey** (`Planned`)
-   - Hotkey to auto-sort whichever inventory the cursor is hovering over (hotbar
-     untouched).
-   - Sort order: alphabetical (A-Z), merging stacks and placing larger stacks
-     first; single fixed sort mode (no cycling between modes).
-   - **Constraint:** Hotkey only, no GUI button.
+## 2. Quick Item Transfer
 
-5. **Portable Stateless Workstations** (`Planned`)
-   - Right-clicking a stateless workstation (Crafting Table, Stonecutter, Loom,
-     Smithing Table) into the air (not targeting a placeable block) opens its UI
-     without placing it down.
-   - **Optional (configurable, more intrusive, Crafting Table only):** Having a
-     Crafting Table in the inventory permanently adds a 3x3 crafting UI panel
-     outside the main inventory texture (preserves resource pack compatibility).
+*Status:* `Planned`
 
-6. **Quick Container Insert & Highlights (Ender Chests, Shulker Boxes,
-   Bundles)** (`Planned`)
-   - **Quick-insert (both directions, bundle-style):**
-     - Right-clicking a container while holding an item on the cursor inserts
-       the item if it fits.
-     - Right-clicking an item while holding a container on the cursor pulls the
-       item into the container if space is available.
-     - If full / doesn't fit, plays a subtle existing vanilla sound (no custom
-       sound; exact vanilla sound TBD).
-   - **Held-item container indicators & recursive insert:** Holding an item on
-     the cursor checks containers recursively and shows a small square in the
-     bottom-right corner:
-     - **Green:** Item exists in the container (or a nested container inside it)
-       and space is available in that container or any parent above it.
-       Quick-insert places it into the matched container, bubbling upward to
-       parent containers if full.
-     - **White:** Item not present, but space is available.
-     - **Red:** No space available (neither in the matched container nor any
-       parent above it).
+- **Mouse Wheel:** Down pulls items into the player inventory; up pushes items
+  away from it (direction invertible in config):
+  - **Scroll:** 1 item at a time from the hovered stack.
+  - **`Shift` + Scroll:** All items of the same type as the hovered slot from
+    that container.
+- **`Shift` + Left-Click Drag:** Sweep across slots to quick-move multiple
+  stacks (including different item types) in one motion.
+- **`Space` (configurable):** Moves the entire hovered inventory (or as much as
+  fits) into the receiving inventory (hotbar untouched).
+- Supports all containers, including special-slot blocks (e.g. Furnaces):
+  - Only inserts valid items for each slot (e.g. an egg cannot go into fuel).
+  - Prioritizes fuel over material when an item fits both (e.g. logs go into
+    fuel first, then material).
+- **Constraint:** Does not support crafting interfaces.
 
-7. **Recursive Survival Pick-Block** (`Planned`)
-   - Reuses Minecraft's vanilla Pick Block keybind (middle-click by default).
-   - If the targeted block isn't in the player's direct inventory, pulls it into
-     the hotbar from nested containers (Bundles, Shulker Boxes, Ender Chest)
-     using the same breadth-first lookup as Auto-Refill.
+## 3. In-Inventory Container UI
+
+*Status:* `Planned`
+
+Applies to Shulker Boxes & Ender Chests:
+
+- Hovering opens a floating chest-style UI alongside the vanilla tooltip, with
+  all items visible and selectable:
+  - Matches the color of the opened Shulker Box.
+  - Ender Chests use a subtle End Portal-like animated UI style instead.
+- Client-only fallback: preview-only when the mod is not on the server.
+- Tapping `Alt` (configurable) pins the hovered floating UI onto a stack so the
+  mouse can move into it to:
+  - Perform all normal Minecraft UI interactions (including this mod's
+    features).
+  - Hover another nested container and tap `Alt` again to pin it on top.
+- Closing:
+  - Tapping `Alt` (when not hovering a new container) or clicking outside pops
+    only the topmost pinned UI.
+  - `Esc` / `E` closes all pinned UIs along with the inventory.
+
+## 4. Inventory Auto-Sort Hotkey
+
+*Status:* `Planned`
+
+- Hotkey to auto-sort whichever inventory the cursor is hovering over (hotbar
+  untouched).
+- Sort order: alphabetical (A-Z), merging stacks and placing larger stacks
+  first; single fixed sort mode (no cycling between modes).
+- **Constraint:** Hotkey only, no GUI button.
+
+## 5. Portable Stateless Workstations
+
+*Status:* `Planned`
+
+- Right-clicking a stateless workstation (Crafting Table, Stonecutter, Loom,
+  Smithing Table) into the air (not targeting a placeable block) opens its UI
+  without placing it down.
+- **Optional (configurable, more intrusive, Crafting Table only):** Having a
+  Crafting Table in the inventory permanently adds a 3x3 crafting UI panel
+  outside the main inventory texture (preserves resource pack compatibility).
+
+## 6. Quick Container Insert & Highlights
+
+*Status:* `Planned`
+
+Applies to Ender Chests, Shulker Boxes, and Bundles:
+
+- **Quick-insert (both directions, bundle-style):**
+  - Right-clicking a container while holding an item on the cursor inserts the
+    item if it fits.
+  - Right-clicking an item while holding a container on the cursor pulls the
+    item into the container if space is available.
+  - If full / doesn't fit, plays a subtle existing vanilla sound (no custom
+    sound; exact vanilla sound TBD).
+- **Held-item container indicators & recursive insert:** Holding an item on the
+  cursor checks containers recursively and shows a small square in the
+  bottom-right corner:
+  - **Green:** Item exists in the container (or a nested container inside it)
+    and space is available in that container or any parent above it.
+    Quick-insert places it into the matched container, bubbling upward to
+    parent containers if full.
+  - **White:** Item not present, but space is available.
+  - **Red:** No space available (neither in the matched container nor any
+    parent above it).
+
+## 7. Recursive Survival Pick-Block
+
+*Status:* `Planned`
+
+- Reuses Minecraft's vanilla Pick Block keybind (middle-click by default).
+- If the targeted block isn't in the player's direct inventory, pulls it into
+  the hotbar from nested containers (Bundles, Shulker Boxes, Ender Chest) using
+  the same breadth-first lookup as Auto-Refill.
 
 ## Notes
 
