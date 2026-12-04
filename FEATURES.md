@@ -1,12 +1,14 @@
 # Features
 
-1. **Hotbar Swap / Auto-Refill**
+*Status:* `Planned` | `In Progress` | `Done`
+
+1. **Hotbar Swap / Auto-Refill** (`Planned`)
    - Automatically refill the active hotbar slot or offhand when an item runs
      out (all depletion triggers: consumption, tool break, dropping, etc.).
    - Matches by item type (ignores durability/enchants).
    - Sources: Inventory, Bundles, Shulker Boxes, Ender Chest.
 
-2. **Quick Item Transfer**
+2. **Quick Item Transfer** (`Planned`)
    - **Mouse Wheel:** Down pulls items into the player inventory; up pushes
      items away from it (direction invertible in config):
      - **Scroll:** 1 item at a time from the hovered stack.
@@ -22,7 +24,7 @@
        fuel first, then material).
    - **Constraint:** Does not support crafting interfaces.
 
-3. **In-Inventory Container UI (Shulker Boxes & Ender Chests)**
+3. **In-Inventory Container UI (Shulker Boxes & Ender Chests)** (`Planned`)
    - Hovering opens a floating chest-style UI alongside the vanilla tooltip,
      with all items visible and selectable:
      - Matches the color of the opened Shulker Box.
@@ -38,22 +40,23 @@
        pops only the topmost pinned UI.
      - `Esc` / `E` closes all pinned UIs along with the inventory.
 
-4. **Inventory Auto-Sort Hotkey**
-   - Hotkey to auto-sort whichever inventory the cursor is hovering over
-     (hotbar untouched).
-   - Sort order: alphabetical (A–Z), merging stacks and placing larger stacks
+4. **Inventory Auto-Sort Hotkey** (`Planned`)
+   - Hotkey to auto-sort whichever inventory the cursor is hovering over (hotbar
+     untouched).
+   - Sort order: alphabetical (A-Z), merging stacks and placing larger stacks
      first; single fixed sort mode (no cycling between modes).
-   - **Constraint:** Hotkey only — no GUI button.
+   - **Constraint:** Hotkey only, no GUI button.
 
-5. **Portable Stateless Workstations**
+5. **Portable Stateless Workstations** (`Planned`)
    - Right-clicking a stateless workstation (Crafting Table, Stonecutter, Loom,
-     Smithing Table) into the air (not targeting a placeable block) opens its
-     UI without placing it down.
-   - **Optional (configurable, more intrusive — Crafting Table only):** Having
-     a Crafting Table in the inventory permanently adds a 3×3 crafting UI panel
+     Smithing Table) into the air (not targeting a placeable block) opens its UI
+     without placing it down.
+   - **Optional (configurable, more intrusive, Crafting Table only):** Having a
+     Crafting Table in the inventory permanently adds a 3x3 crafting UI panel
      outside the main inventory texture (preserves resource pack compatibility).
 
-6. **Quick Container Insert & Highlights (Ender Chests, Shulker Boxes, Bundles)**
+6. **Quick Container Insert & Highlights (Ender Chests, Shulker Boxes,
+   Bundles)** (`Planned`)
    - **Quick-insert (both directions, bundle-style):**
      - Right-clicking a container while holding an item on the cursor inserts
        the item if it fits.
@@ -72,7 +75,7 @@
      - **Red:** No space available (neither in the matched container nor any
        parent above it).
 
-7. **Recursive Survival Pick-Block**
+7. **Recursive Survival Pick-Block** (`Planned`)
    - Reuses Minecraft's vanilla Pick Block keybind (middle-click by default).
    - If the targeted block isn't in the player's direct inventory, pulls it into
      the hotbar from nested containers (Bundles, Shulker Boxes, Ender Chest)
@@ -81,7 +84,7 @@
 ## Notes
 
 - **Resource pack compatibility:** Custom UI panels (floating Shulker Box UI,
-  attached 3×3 crafting panel) should slice/render from vanilla GUI textures
+  attached 3x3 crafting panel) should slice/render from vanilla GUI textures
   (e.g. `crafting_table.png`, container textures) so they inherit active GUI
   resource packs (such as dark mode).
 - **Container nesting (`Ender Chest -> Shulker Box -> Bundle`):**
