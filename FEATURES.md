@@ -6,9 +6,16 @@
    - Matches by item type (ignores durability/enchants).
    - Sources: Inventory, Bundles, Shulker Boxes, Ender Chest.
 
-2. **Mouse Wheel Item Transfer**
-   - Mouse wheel down pulls items into the player inventory; wheel up pushes
-     items away from it, one at a time (direction invertible in config).
+2. **Quick Item Transfer**
+   - **Mouse Wheel:** Down pulls items into the player inventory; up pushes
+     items away from it (direction invertible in config):
+     - **Scroll:** 1 item at a time from the hovered stack.
+     - **`Shift` + Scroll:** All items of the same type as the hovered slot from
+       that container.
+   - **`Shift` + Left-Click Drag:** Sweep across slots to quick-move multiple
+     stacks (including different item types) in one motion.
+   - **`Space` (configurable):** Moves the entire hovered inventory (or as much
+     as fits) into the receiving inventory (hotbar untouched).
    - Supports all containers, including special-slot blocks (e.g. Furnaces):
      - Only inserts valid items for each slot (e.g. an egg cannot go into fuel).
      - Prioritizes fuel over material when an item fits both (e.g. logs go into
@@ -38,12 +45,13 @@
      first; single fixed sort mode (no cycling between modes).
    - **Constraint:** Hotkey only — no GUI button.
 
-5. **Portable Crafting Table**
-   - Right-clicking a Crafting Table into the air (not targeting a placeable
-     block) opens the crafting UI without placing it down.
-   - **Optional (configurable, more intrusive):** Having a Crafting Table in the
-     inventory permanently adds a 3×3 crafting UI panel outside the main
-     inventory texture (preserves resource pack compatibility).
+5. **Portable Stateless Workstations**
+   - Right-clicking a stateless workstation (Crafting Table, Stonecutter, Loom,
+     Smithing Table) into the air (not targeting a placeable block) opens its
+     UI without placing it down.
+   - **Optional (configurable, more intrusive — Crafting Table only):** Having
+     a Crafting Table in the inventory permanently adds a 3×3 crafting UI panel
+     outside the main inventory texture (preserves resource pack compatibility).
 
 6. **Quick Container Insert & Highlights (Ender Chests, Shulker Boxes, Bundles)**
    - **Quick-insert (both directions, bundle-style):**
