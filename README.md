@@ -3,7 +3,11 @@
 <img src="src/main/resources/assets/nikmans-inventory-tweaks/icon.png"
 alt="Nikman's Inventory Tweaks icon" width="72" />
 
-An inventory tweaks & QoL mod for modern Minecraft.
+An inventory tweaks & QoL mod for modern Minecraft. It borrows and combines
+ideas from classic inventory mods like
+[Inventory Tweaks](https://www.curseforge.com/minecraft/mc-mods/inventory-tweaks)
+and [Mouse Tweaks](https://modrinth.com/mod/mouse-tweaks), aiming for a clean,
+vanilla-first feel without clutter.
 
 - **Minecraft:** 26.3
 - **Loader:** Fabric
