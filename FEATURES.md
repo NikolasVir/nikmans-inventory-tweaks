@@ -72,6 +72,12 @@
      - **Red:** No space available (neither in the matched container nor any
        parent above it).
 
+7. **Recursive Survival Pick-Block**
+   - Reuses Minecraft's vanilla Pick Block keybind (middle-click by default).
+   - If the targeted block isn't in the player's direct inventory, pulls it into
+     the hotbar from nested containers (Bundles, Shulker Boxes, Ender Chest)
+     using the same breadth-first lookup as Auto-Refill.
+
 ## Notes
 
 - **Resource pack compatibility:** Custom UI panels (floating Shulker Box UI,
@@ -80,6 +86,7 @@
   resource packs (such as dark mode).
 - **Container nesting (`Ender Chest -> Shulker Box -> Bundle`):**
   - **In-Inventory UI:** Recursive support through the full chain.
-  - **Auto-Refill:** Breadth-first search, infinite depth by default.
+  - **Auto-Refill & Recursive Pick-Block:** Breadth-first search, infinite depth
+    by default.
     - Configurable max depth (`0` = infinite, up to `N`).
     - Configurable enabled container sources (default: all).
