@@ -67,6 +67,7 @@ public class InventoryTweaksClientGameTest implements FabricClientGameTest {
 			testStillValidClosesWhenWorkstationRemoved(context, singleplayer);
 			testAutoSortInventoryAndChest(context, singleplayer);
 			testRecursiveSurvivalPickBlock(context, singleplayer);
+			testAutoRefill(context, singleplayer);
 		} finally {
 			resetConfig();
 		}
@@ -806,6 +807,368 @@ public class InventoryTweaksClientGameTest implements FabricClientGameTest {
 		});
 	}
 
+	private static void testAutoRefill(
+			ClientGameTestContext context,
+			TestSingleplayerContext singleplayer
+	) {
+		singleplayer.getServer().runCommand("gamemode survival @a");
+		context.waitFor(client -> client.player != null && !client.player.hasInfiniteMaterials());
+
+		BlockPos[] placeTarget = new BlockPos[1];
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			BlockPos base = player.blockPosition();
+			placeTarget[0] = base.offset(0, 1, 2);
+			player.level().setBlockAndUpdate(placeTarget[0], Blocks.STONE.defaultBlockState());
+			player.level().setBlockAndUpdate(base.offset(0, 1, 1), Blocks.AIR.defaultBlockState());
+		});
+		context.waitTicks(2);
+
+		// 1. Placing last Oak Plank refills from Bundle inside Shulker Box (depth 2).
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			player.getEnderChestInventory().clearContent();
+			player.getInventory().setSelectedSlot(0);
+			player.connection.send(new ClientboundSetHeldSlotPacket(0));
+			player.getInventory().setItem(0, new ItemStack(Items.OAK_PLANKS, 1));
+
+			ItemStack bundle = new ItemStack(Items.BUNDLE);
+			bundle.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(List.of(new ItemStackTemplate(Items.OAK_PLANKS, 24))));
+			ItemStack shulker = new ItemStack(Items.SHULKER_BOX);
+			shulker.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List.of(bundle)));
+			player.getInventory().setItem(9, shulker);
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+		});
+		context.waitFor(client -> client.player != null
+				&& client.player.getInventory().getSelectedSlot() == 0
+				&& client.player.getMainHandItem().is(Items.OAK_PLANKS)
+				&& client.player.getMainHandItem().getCount() == 1);
+		context.waitTicks(2);
+
+		context.getInput().lookAt(placeTarget[0]);
+		context.waitTicks(2);
+		context.getInput().pressKey(options -> options.keyUse);
+		context.waitFor(client -> client.player != null
+				&& client.player.getMainHandItem().is(Items.OAK_PLANKS)
+				&& client.player.getMainHandItem().getCount() == 24);
+		context.waitTicks(2);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			assertSlot(player.getMainHandItem(), Items.OAK_PLANKS, 24, "refilled Oak Planks from Bundle in Shulker");
+			ItemStack bundle = player.getInventory().getItem(9).get(DataComponents.CONTAINER).copyOne();
+			BundleContents contents = bundle.get(DataComponents.BUNDLE_CONTENTS);
+			if (contents != null && !contents.isEmpty()) {
+				throw new AssertionError("Expected Bundle to be empty after Auto-Refill");
+			}
+		});
+
+		// 2. Dropping a damaged Wooden Pickaxe (Q) refills from main inventory (depth 0 beats Shulker depth 1), ignoring durability.
+		context.getInput().lookAt(0.0F, 0.0F);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			player.getEnderChestInventory().clearContent();
+			player.getInventory().setSelectedSlot(0);
+			player.connection.send(new ClientboundSetHeldSlotPacket(0));
+
+			ItemStack wornPick = new ItemStack(Items.WOODEN_PICKAXE);
+			wornPick.setDamageValue(50);
+			player.getInventory().setItem(0, wornPick);
+			player.getInventory().setItem(10, new ItemStack(Items.WOODEN_PICKAXE));
+
+			ItemStack shulker = new ItemStack(Items.SHULKER_BOX);
+			shulker.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List.of(new ItemStack(Items.WOODEN_PICKAXE))));
+			player.getInventory().setItem(9, shulker);
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+		});
+		context.waitFor(client -> client.player != null && client.player.getMainHandItem().getDamageValue() == 50);
+		context.waitTicks(2);
+
+		context.getInput().pressKey(options -> options.keyDrop);
+		context.waitFor(client -> client.player != null
+				&& client.player.getMainHandItem().is(Items.WOODEN_PICKAXE)
+				&& client.player.getMainHandItem().getDamageValue() == 0);
+		context.waitTicks(2);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			assertSlot(player.getMainHandItem(), Items.WOODEN_PICKAXE, 1, "refilled fresh Wooden Pickaxe");
+			if (!player.getInventory().getItem(10).isEmpty()) {
+				throw new AssertionError("Expected main inventory slot 10 (depth 0) to be used before Shulker Box");
+			}
+			assertSlot(player.getInventory().getItem(9).get(DataComponents.CONTAINER).copyOne(), Items.WOODEN_PICKAXE, 1, "shulker pickaxe untouched");
+		});
+
+		// 3. Throwing last Snowball from offhand refills offhand from Ender Chest.
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			player.getEnderChestInventory().clearContent();
+			player.getInventory().setSelectedSlot(0);
+			player.getInventory().setItem(net.minecraft.world.entity.player.Inventory.SLOT_OFFHAND, new ItemStack(Items.SNOWBALL, 1));
+			player.getInventory().setItem(9, new ItemStack(Items.ENDER_CHEST));
+			player.getEnderChestInventory().setItem(0, new ItemStack(Items.SNOWBALL, 16));
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+		});
+		context.waitFor(client -> client.player != null && client.player.getOffhandItem().is(Items.SNOWBALL));
+		context.waitTicks(2);
+
+		context.getInput().pressKey(options -> options.keyUse);
+		context.waitFor(client -> client.player != null
+				&& client.player.getOffhandItem().is(Items.SNOWBALL)
+				&& client.player.getOffhandItem().getCount() == 16);
+		context.waitTicks(2);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			assertSlot(player.getOffhandItem(), Items.SNOWBALL, 16, "refilled offhand Snowballs from Ender Chest");
+			if (!player.getEnderChestInventory().getItem(0).isEmpty()) {
+				throw new AssertionError("Expected Ender Chest slot 0 to be empty after offhand refill");
+			}
+		});
+
+		// 4. False-positive guard: pressing F (swap hands) must NOT trigger auto-refill into emptied main hand.
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			player.getEnderChestInventory().clearContent();
+			player.getInventory().setSelectedSlot(0);
+			player.getInventory().setItem(0, new ItemStack(Items.DIRT, 1));
+			player.getInventory().setItem(10, new ItemStack(Items.DIRT, 32));
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+		});
+		context.waitFor(client -> client.player != null && client.player.getMainHandItem().is(Items.DIRT));
+		context.waitTicks(2);
+
+		context.getInput().pressKey(options -> options.keySwapOffhand);
+		context.waitFor(client -> client.player != null && client.player.getOffhandItem().is(Items.DIRT));
+		context.waitTicks(3);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			if (!player.getMainHandItem().isEmpty()) {
+				throw new AssertionError("Expected offhand swap (F) NOT to trigger Auto-Refill, got " + player.getMainHandItem());
+			}
+			assertSlot(player.getInventory().getItem(10), Items.DIRT, 32, "reserve Dirt untouched after offhand swap");
+		});
+
+		// 5. False-positive guard: moving active hotbar item in InventoryScreen must NOT trigger auto-refill.
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			player.getEnderChestInventory().clearContent();
+			player.getInventory().setSelectedSlot(0);
+			player.connection.send(new ClientboundSetHeldSlotPacket(0));
+			player.getInventory().setItem(0, new ItemStack(Items.DIRT, 1));
+			player.getInventory().setItem(10, new ItemStack(Items.DIRT, 32));
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+		});
+		context.waitFor(client -> client.player != null
+				&& client.player.getMainHandItem().is(Items.DIRT)
+				&& client.player.getMainHandItem().getCount() == 1);
+		context.waitTicks(2);
+
+		context.getInput().pressKey(options -> options.keyInventory);
+		context.waitForScreen(InventoryScreen.class);
+		context.waitTicks(2);
+
+		context.runOnClient(client -> {
+			AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) client.gui.screen();
+			for (Slot slot : screen.getMenu().slots) {
+				if (slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 0) {
+					((dev.nikman.inventorytweaks.sort.InventorySorter.ScreenAccess) screen).inventorytweaks$clickSlot(
+							slot, 0, net.minecraft.world.inventory.ContainerInput.PICKUP
+					);
+					break;
+				}
+			}
+		});
+		context.waitTicks(3);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			if (!player.getMainHandItem().isEmpty()) {
+				throw new AssertionError("Expected GUI click NOT to trigger Auto-Refill, got " + player.getMainHandItem());
+			}
+			assertSlot(player.containerMenu.getCarried(), Items.DIRT, 1, "carried Dirt on cursor");
+			assertSlot(player.getInventory().getItem(10), Items.DIRT, 32, "reserve Dirt untouched after GUI click");
+		});
+
+		// Put carried item back before closing screen.
+		context.runOnClient(client -> {
+			AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) client.gui.screen();
+			for (Slot slot : screen.getMenu().slots) {
+				if (slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 0) {
+					((dev.nikman.inventorytweaks.sort.InventorySorter.ScreenAccess) screen).inventorytweaks$clickSlot(
+							slot, 0, net.minecraft.world.inventory.ContainerInput.PICKUP
+					);
+					break;
+				}
+			}
+		});
+		context.waitTicks(2);
+		context.setScreen(() -> null);
+		context.waitForScreen(null);
+
+		// 6. Hotbar/offhand depth-0 protection + refilling from a Bundle held in the offhand.
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			BlockPos base = player.blockPosition();
+			player.level().setBlockAndUpdate(placeTarget[0], Blocks.STONE.defaultBlockState());
+			player.level().setBlockAndUpdate(base.offset(0, 1, 1), Blocks.AIR.defaultBlockState());
+			player.getInventory().clearContent();
+			player.getEnderChestInventory().clearContent();
+			player.getInventory().setSelectedSlot(0);
+			player.connection.send(new ClientboundSetHeldSlotPacket(0));
+			player.getInventory().setItem(0, new ItemStack(Items.OAK_PLANKS, 1));
+			player.getInventory().setItem(1, new ItemStack(Items.OAK_PLANKS, 32));
+			player.getInventory().setItem(net.minecraft.world.entity.player.Inventory.SLOT_OFFHAND, new ItemStack(Items.OAK_PLANKS, 16));
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+		});
+		context.waitFor(client -> client.player != null
+				&& client.player.getMainHandItem().is(Items.OAK_PLANKS)
+				&& client.player.getMainHandItem().getCount() == 1);
+		context.getInput().lookAt(placeTarget[0]);
+		context.waitTicks(2);
+
+		context.getInput().pressKey(options -> options.keyUse);
+		context.waitFor(client -> client.player != null && client.player.getMainHandItem().isEmpty());
+		context.waitTicks(3);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			if (!player.getMainHandItem().isEmpty()) {
+				throw new AssertionError("Expected Auto-Refill NOT to pull from other hotbar slots or offhand at depth 0");
+			}
+			assertSlot(player.getInventory().getItem(1), Items.OAK_PLANKS, 32, "hotbar slot 1 untouched");
+			assertSlot(player.getOffhandItem(), Items.OAK_PLANKS, 16, "offhand untouched");
+		});
+
+		// Now put a Bundle in the offhand (depth 1): Auto-Refill must skip hotbar slot 1 and pull from the offhand Bundle.
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			BlockPos base = player.blockPosition();
+			player.level().setBlockAndUpdate(base.offset(0, 1, 1), Blocks.AIR.defaultBlockState());
+			player.getInventory().clearContent();
+			player.getInventory().setSelectedSlot(0);
+			player.connection.send(new ClientboundSetHeldSlotPacket(0));
+			player.getInventory().setItem(0, new ItemStack(Items.OAK_PLANKS, 1));
+			player.getInventory().setItem(1, new ItemStack(Items.OAK_PLANKS, 32));
+			ItemStack offhandBundle = new ItemStack(Items.BUNDLE);
+			offhandBundle.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(List.of(new ItemStackTemplate(Items.OAK_PLANKS, 12))));
+			player.getInventory().setItem(net.minecraft.world.entity.player.Inventory.SLOT_OFFHAND, offhandBundle);
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+		});
+		context.waitFor(client -> client.player != null
+				&& client.player.getMainHandItem().is(Items.OAK_PLANKS)
+				&& client.player.getOffhandItem().is(Items.BUNDLE));
+		context.waitTicks(2);
+
+		context.getInput().pressKey(options -> options.keyUse);
+		context.waitFor(client -> client.player != null
+				&& client.player.getMainHandItem().is(Items.OAK_PLANKS)
+				&& client.player.getMainHandItem().getCount() == 12);
+		context.waitTicks(2);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			assertSlot(player.getMainHandItem(), Items.OAK_PLANKS, 12, "refilled from offhand Bundle");
+			assertSlot(player.getInventory().getItem(1), Items.OAK_PLANKS, 32, "hotbar slot 1 still untouched");
+			BundleContents remaining = player.getOffhandItem().get(DataComponents.BUNDLE_CONTENTS);
+			if (remaining != null && !remaining.isEmpty()) {
+				throw new AssertionError("Expected offhand Bundle to be empty after refill");
+			}
+		});
+
+		// 7. Real in-world tool breakage (1-durability Flint and Steel) refills fresh replacement from Shulker Box.
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			BlockPos base = player.blockPosition();
+			player.level().setBlockAndUpdate(placeTarget[0], Blocks.STONE.defaultBlockState());
+			player.level().setBlockAndUpdate(base.offset(0, 0, 1), Blocks.STONE.defaultBlockState());
+			player.level().setBlockAndUpdate(base.offset(0, 1, 1), Blocks.AIR.defaultBlockState());
+			player.getInventory().clearContent();
+			player.getInventory().setSelectedSlot(0);
+			player.connection.send(new ClientboundSetHeldSlotPacket(0));
+			ItemStack almostBroken = new ItemStack(Items.FLINT_AND_STEEL);
+			almostBroken.setDamageValue(almostBroken.getMaxDamage() - 1);
+			player.getInventory().setItem(0, almostBroken);
+			ItemStack shulker = new ItemStack(Items.SHULKER_BOX);
+			shulker.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List.of(new ItemStack(Items.FLINT_AND_STEEL))));
+			player.getInventory().setItem(9, shulker);
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+		});
+		context.waitFor(client -> client.player != null
+				&& client.player.getMainHandItem().is(Items.FLINT_AND_STEEL)
+				&& client.player.getMainHandItem().getDamageValue() > 0);
+		context.waitTicks(2);
+
+		context.getInput().pressKey(options -> options.keyUse);
+		context.waitFor(client -> client.player != null
+				&& client.player.getMainHandItem().is(Items.FLINT_AND_STEEL)
+				&& client.player.getMainHandItem().getDamageValue() == 0);
+		context.waitTicks(2);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			BlockPos base = player.blockPosition();
+			player.level().setBlockAndUpdate(base.offset(0, 1, 1), Blocks.AIR.defaultBlockState());
+			player.level().setBlockAndUpdate(base.offset(0, 0, 1), Blocks.AIR.defaultBlockState());
+			assertSlot(player.getMainHandItem(), Items.FLINT_AND_STEEL, 1, "refilled fresh Flint and Steel after breakage");
+			if (!player.getInventory().getItem(9).get(DataComponents.CONTAINER).copyOne().isEmpty()) {
+				throw new AssertionError("Expected Shulker Box Flint and Steel to be consumed");
+			}
+		});
+
+		// 8. Auto-Refill respects synced source toggles and maxContainerDepth.
+		context.runOnClient(client -> {
+			ModConfig.get().sourceInventory = false;
+			ModConfig.get().maxContainerDepth = 1;
+			ModConfig.save();
+		});
+		context.waitTicks(2);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			BlockPos base = player.blockPosition();
+			player.level().setBlockAndUpdate(base.offset(0, 1, 1), Blocks.AIR.defaultBlockState());
+			player.getInventory().clearContent();
+			player.getInventory().setSelectedSlot(0);
+			player.connection.send(new ClientboundSetHeldSlotPacket(0));
+			player.getInventory().setItem(0, new ItemStack(Items.OAK_PLANKS, 1));
+			player.getInventory().setItem(10, new ItemStack(Items.OAK_PLANKS, 32));
+			ItemStack bundle = new ItemStack(Items.BUNDLE);
+			bundle.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(List.of(new ItemStackTemplate(Items.OAK_PLANKS, 16))));
+			ItemStack shulker = new ItemStack(Items.SHULKER_BOX);
+			shulker.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List.of(bundle)));
+			player.getInventory().setItem(9, shulker);
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+		});
+		context.waitFor(client -> client.player != null
+				&& client.player.getMainHandItem().is(Items.OAK_PLANKS)
+				&& client.player.getMainHandItem().getCount() == 1);
+		context.waitTicks(2);
+
+		context.getInput().pressKey(options -> options.keyUse);
+		context.waitFor(client -> client.player != null && client.player.getMainHandItem().isEmpty());
+		context.waitTicks(3);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			if (!player.getMainHandItem().isEmpty()) {
+				throw new AssertionError("Expected sourceInventory=false + maxContainerDepth=1 to block both reserves");
+			}
+			assertSlot(player.getInventory().getItem(10), Items.OAK_PLANKS, 32, "main inventory blocked by sourceInventory=false");
+		});
+
+		context.runOnClient(client -> {
+			resetConfig();
+			ModConfig.save();
+		});
+		context.waitTicks(2);
+	}
 
 	private static void hoverSlot(ClientGameTestContext context, java.util.function.Predicate<Slot> matcher) {
 		double[] coords = context.computeOnClient(client -> {

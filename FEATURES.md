@@ -4,12 +4,20 @@
 
 ## 1. Hotbar Swap / Auto-Refill
 
-*Status:* `Planned`
+*Status:* `Done`
+
+*Scope:* Client + Server (server tracks Survival hand depletion and extracts
+refills from inventory/nested containers; also works server-side only for
+vanilla clients using default search options, while client syncs
+`maxContainerDepth` and source toggles).
 
 - Automatically refill the active hotbar slot or offhand when an item runs out
-  (all depletion triggers: consumption, tool break, dropping, etc.).
+  (all depletion triggers: block placement, consumption, projectile throw, tool
+  break, dropping with `Q`, etc.; ignores manual GUI moves, hotbar switching,
+  and offhand swap).
 - Matches by item type (ignores durability/enchants).
-- Sources: Inventory, Bundles, Shulker Boxes, Ender Chest.
+- Sources: Inventory (main inventory `9..35`, leaving other hotbar slots
+  untouched), Bundles, Shulker Boxes, Ender Chest.
 
 ## 2. Quick Item Transfer
 
