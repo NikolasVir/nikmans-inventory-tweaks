@@ -8,7 +8,8 @@
 		"Nikman"
 	],
 	"contact": {
-		"sources": "https://github.com/NikolasVir/nikmans-inventory-tweaks"
+		"sources": "https://github.com/NikolasVir/nikmans-inventory-tweaks",
+		"issues": "https://github.com/NikolasVir/nikmans-inventory-tweaks/issues"
 	},
 	"license": "MIT",
 	"icon": "assets/nikmans-inventory-tweaks/icon.png",
@@ -19,6 +20,9 @@
 		],
 		"client": [
 			"dev.nikman.inventorytweaks.NikmansInventoryTweaksClient"
+		],
+		"modmenu": [
+			"dev.nikman.inventorytweaks.config.ModMenuIntegration"
 		]
 	},
 	"mixins": [
@@ -33,5 +37,9 @@
 		"minecraft": "~26.3",
 		"java": ">=25",
 		"fabric-api": "*"
+	},
+	"suggests": {
+		"modmenu": "*",
+		"cloth-config": "*"
 	}
 }

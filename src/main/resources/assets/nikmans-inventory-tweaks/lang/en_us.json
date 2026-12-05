@@ -1,0 +1,15 @@
+{
+  "config.nikmans-inventory-tweaks.title": "Nikman's Inventory Tweaks",
+  "config.nikmans-inventory-tweaks.category.general": "General",
+  "config.nikmans-inventory-tweaks.category.containers": "Container Search",
+  "config.nikmans-inventory-tweaks.option.invertScrollDirection": "Invert Scroll Transfer Direction",
+  "config.nikmans-inventory-tweaks.option.invertScrollDirection.tooltip": "Reverse mouse wheel up/down direction for Quick Item Transfer.",
+  "config.nikmans-inventory-tweaks.option.attachedCraftingPanel": "Attached 3x3 Crafting Panel",
+  "config.nikmans-inventory-tweaks.option.attachedCraftingPanel.tooltip": "Show a 3x3 crafting panel beside the inventory when carrying a Crafting Table.",
+  "config.nikmans-inventory-tweaks.option.maxContainerDepth": "Max Nesting Depth",
+  "config.nikmans-inventory-tweaks.option.maxContainerDepth.tooltip": "Maximum container nesting depth for Auto-Refill and Pick-Block (0 = infinite).",
+  "config.nikmans-inventory-tweaks.option.sourceInventory": "Search Player Inventory",
+  "config.nikmans-inventory-tweaks.option.sourceBundles": "Search Bundles",
+  "config.nikmans-inventory-tweaks.option.sourceShulkerBoxes": "Search Shulker Boxes",
+  "config.nikmans-inventory-tweaks.option.sourceEnderChest": "Search Ender Chest"
+}
