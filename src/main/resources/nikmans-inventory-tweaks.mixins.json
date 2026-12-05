@@ -2,7 +2,9 @@
 	"required": true,
 	"package": "dev.nikman.inventorytweaks.mixin",
 	"compatibilityLevel": "JAVA_25",
-	"mixins": [],
+	"mixins": [
+		"SimpleContainerMixin"
+	],
 	"injectors": {
 		"defaultRequire": 1
 	}

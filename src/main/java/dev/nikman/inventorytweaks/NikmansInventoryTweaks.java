@@ -1,5 +1,7 @@
 package dev.nikman.inventorytweaks;
 
+import dev.nikman.inventorytweaks.network.ModNetworking;
+import dev.nikman.inventorytweaks.workstation.PortableWorkstation;
 import net.fabricmc.api.ModInitializer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -10,6 +12,8 @@ public class NikmansInventoryTweaks implements ModInitializer {
 
 	@Override
 	public void onInitialize() {
+		ModNetworking.register();
+		PortableWorkstation.registerUseHandler();
 		LOGGER.info("Initialized {}", MOD_ID);
 	}
 }
