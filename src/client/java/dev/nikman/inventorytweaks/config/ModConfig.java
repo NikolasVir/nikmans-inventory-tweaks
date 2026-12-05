@@ -19,7 +19,7 @@ public final class ModConfig {
 	private static ModConfig instance = new ModConfig();
 
 	public boolean invertScrollDirection = false;
-	public boolean attachedCraftingPanel = false;
+	public boolean inventoryWorkstations = false;
 	public int maxContainerDepth = 0;
 	public boolean sourceInventory = true;
 	public boolean sourceBundles = true;

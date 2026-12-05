@@ -23,8 +23,10 @@ vanilla-first feel without clutter.
    and Ender Chests with stackable `Alt` pinning.
 4. **Inventory Auto-Sort Hotkey:** One-key A-Z sorting for hovered inventories
    (no GUI buttons).
-5. **Portable Stateless Workstations:** Right-click Crafting Table,
-   Stonecutter, Loom, or Smithing Table in the air to open.
+5. **Portable Stateless Workstations:** Right-click any stateless workstation
+   (Crafting Table, Stonecutter, Loom, Smithing Table, Cartography Table,
+   Grindstone) in the air to open, or access carried/nested ones from the
+   inventory UI.
 6. **Quick Container Insert & Highlights:** Bundle-style right-click insertion
    with recursive Green/White/Red space indicators.
 7. **Recursive Survival Pick-Block:** Pull middle-clicked blocks from nested

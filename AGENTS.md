@@ -2,7 +2,8 @@
 
 - **Commits:** Conventional Commits, <= 50 characters.
 - **Features:** Specify every feature in [FEATURES.md](FEATURES.md) and keep
-  its description, status, and client vs. server scope current.
+  its description, status, and client vs. server scope current (fill in or
+  update scope during implementation as client vs. server limits are verified).
 - **Design:** DRY, idiomatic, minimal, vanilla-first (mechanics, textures,
   sounds). Stay client-only unless a feature genuinely needs the server; avoid
   overscoping or over-engineering.

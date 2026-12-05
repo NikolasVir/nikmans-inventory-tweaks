@@ -29,11 +29,11 @@ public final class ModConfigScreen {
 				.setSaveConsumer(v -> config.invertScrollDirection = v)
 				.build());
 		general.addEntry(entries.startBooleanToggle(
-						Component.translatable("config.nikmans-inventory-tweaks.option.attachedCraftingPanel"),
-						config.attachedCraftingPanel)
+						Component.translatable("config.nikmans-inventory-tweaks.option.inventoryWorkstations"),
+						config.inventoryWorkstations)
 				.setDefaultValue(false)
-				.setTooltip(Component.translatable("config.nikmans-inventory-tweaks.option.attachedCraftingPanel.tooltip"))
-				.setSaveConsumer(v -> config.attachedCraftingPanel = v)
+				.setTooltip(Component.translatable("config.nikmans-inventory-tweaks.option.inventoryWorkstations.tooltip"))
+				.setSaveConsumer(v -> config.inventoryWorkstations = v)
 				.build());
 
 		ConfigCategory containers = builder.getOrCreateCategory(

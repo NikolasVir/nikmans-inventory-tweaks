@@ -65,12 +65,19 @@ Applies to Shulker Boxes & Ender Chests:
 
 *Status:* `Planned`
 
-- Right-clicking a stateless workstation (Crafting Table, Stonecutter, Loom,
-  Smithing Table) into the air (not targeting a placeable block) opens its UI
-  without placing it down.
-- **Optional (configurable, more intrusive, Crafting Table only):** Having a
-  Crafting Table in the inventory permanently adds a 3x3 crafting UI panel
-  outside the main inventory texture (preserves resource pack compatibility).
+*Scope:* Client + Server (requires server support to open workstation menus
+without a placed block).
+
+Applies to all 6 stateless workstations: Crafting Table, Stonecutter, Loom,
+Smithing Table, Cartography Table, and Grindstone.
+
+- Right-clicking a stateless workstation into the air (not targeting a
+  placeable block) opens its UI without placing it down.
+- **Optional (configurable, more intrusive):** Detecting any supported
+  workstation in the player's inventory or nested containers (Bundles, Shulker
+  Boxes, Ender Chest) exposes it alongside the inventory UI (attached outside
+  the main inventory texture to preserve resource pack compatibility) to open
+  its normal vanilla UI directly.
 
 ## 6. Quick Container Insert & Highlights
 
@@ -108,14 +115,14 @@ Applies to Ender Chests, Shulker Boxes, and Bundles:
 ## Notes
 
 - **Resource pack compatibility:** Custom UI panels (floating Shulker Box UI,
-  attached 3x3 crafting panel) should slice/render from vanilla GUI textures
-  (e.g. `crafting_table.png`, container textures) so they inherit active GUI
-  resource packs (such as dark mode).
+  attached workstation UI elements) should slice/render from vanilla GUI
+  textures (e.g. `crafting_table.png`, container textures) so they inherit
+  active GUI resource packs (such as dark mode).
 - **Container nesting (`Ender Chest -> Shulker Box -> Bundle`):**
   - Strictly honors vanilla nesting restrictions (e.g. no Shulker Box inside a
     Shulker Box) and guards against cyclic containers.
   - **In-Inventory UI:** Recursive support through the full chain.
-  - **Auto-Refill & Recursive Pick-Block:** Breadth-first search, infinite depth
-    by default.
+  - **Auto-Refill, Recursive Pick-Block & Portable Workstations:** Breadth-first
+    search, infinite depth by default.
     - Configurable max depth (`0` = infinite, up to `N`).
     - Configurable enabled container sources (default: all).
