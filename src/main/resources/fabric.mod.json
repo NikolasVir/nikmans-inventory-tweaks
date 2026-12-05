@@ -1,0 +1,37 @@
+{
+	"schemaVersion": 1,
+	"id": "nikmans-inventory-tweaks",
+	"version": "${version}",
+	"name": "Nikman's Inventory Tweaks",
+	"description": "An inventory tweaks & QoL mod for modern Minecraft.",
+	"authors": [
+		"Nikman"
+	],
+	"contact": {
+		"sources": "https://github.com/NikolasVir/nikmans-inventory-tweaks"
+	},
+	"license": "MIT",
+	"icon": "assets/nikmans-inventory-tweaks/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"dev.nikman.inventorytweaks.NikmansInventoryTweaks"
+		],
+		"client": [
+			"dev.nikman.inventorytweaks.NikmansInventoryTweaksClient"
+		]
+	},
+	"mixins": [
+		"nikmans-inventory-tweaks.mixins.json",
+		{
+			"config": "nikmans-inventory-tweaks.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.3",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}
