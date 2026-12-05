@@ -13,6 +13,16 @@ loom {
 	}
 }
 
+fabricApi {
+	configureTests {
+		createSourceSet = true
+		modId = "nikmans-inventory-tweaks-test"
+		enableGameTests = false
+		enableClientGameTests = true
+		eula = true
+	}
+}
+
 repositories {
 	maven {
 		name = 'TerraformersMC'

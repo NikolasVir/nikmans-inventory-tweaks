@@ -1,0 +1,12 @@
+{
+	"schemaVersion": 1,
+	"id": "nikmans-inventory-tweaks-test",
+	"version": "1.0.0",
+	"name": "Nikman's Inventory Tweaks Tests",
+	"environment": "*",
+	"entrypoints": {
+		"fabric-client-gametest": [
+			"dev.nikman.inventorytweaks.gametest.InventoryTweaksClientGameTest"
+		]
+	}
+}

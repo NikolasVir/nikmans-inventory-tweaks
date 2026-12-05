@@ -10,8 +10,9 @@
   Work client-only whenever possible and only tap into the server when a
   feature genuinely requires it. Simplicity is king: keep scope minimal and
   avoid overscoping or over-engineering.
-- **Testing:** Do not overdo JUnit tests; only add useful tests that cover
-  actual logic (avoid trivial or boilerplate tests).
+- **Testing:** Only add JUnit tests when they cover useful pure logic, and
+  write end-to-end tests using the Fabric GameTest API (`runClientGametest`)
+  to cover as much feature functionality and edge cases as possible.
 - **Mixins:** Prefer Fabric API events first; when Mixins are needed, use
   composable `@Inject` / MixinExtras (`@WrapOperation`) and avoid `@Overwrite`.
 - **Build & JDK:** Always build/run via `./gradlew` (`gradlew.bat`), which
