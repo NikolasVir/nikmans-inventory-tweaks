@@ -23,3 +23,25 @@
 - **Docs & Assets:** Plain ASCII markdown (no em-dashes or AI-isms). GitHub
   issues link one-way to [FEATURES.md](FEATURES.md) anchors. Never redistribute
   Mojang assets.
+
+## Architecture & 26.3 Notes
+
+- **Shared Foundations:** Reuse `ContainerSearch` (BFS `searchPaths`, atomic
+  `extractFirst` for Shulker/Bundle/Ender Chest), `ModNetworking` (dirty-tracked
+  Ender Chest S2C sync + C2S search options), and `AbstractContainerScreenMixin`
+  duck interfaces (`ContainerPos`, `ScreenAccess`).
+- **Auto-Refill & Sync Invariants:** Any server-side mutation that empties a
+  hand/hotbar slot (e.g. new C2S packets or test setup) must call
+  `AutoRefill.syncSnapshot(player)`. Keep `AutoRefill.register()` before
+  `ModNetworking.register()` for same-tick Ender Chest sync. Server-side
+  `Inventory.setSelectedSlot` needs `ClientboundSetHeldSlotPacket` +
+  `inventoryMenu.broadcastChanges()`.
+- **MC 26.3 Quirks:** `ContainerInput` replaces `ClickType`; active screen is
+  `Minecraft.gui.screen()`. `ItemStack` and `ItemStackTemplate` share
+  `ItemInstance`; `ItemContainerContents.itemCopies()` preserves sparse indices.
+  `PICKUP` clicking a Bundle onto a bundleable item (or vice versa) inserts
+  instead of swapping (stage via empty slot or `SWAP`). `handlePlayerAction`
+  has early `return`s (inject `@At("RETURN")`, not `@At("TAIL")`).
+- **Client GameTest:** Wrap anything touching `Minecraft.getInstance()` (e.g.
+  `ModConfig.save()`) in `context.runOnClient(...)`. Return carried cursor
+  stacks before closing screens so dropped items do not leak into later tests.
