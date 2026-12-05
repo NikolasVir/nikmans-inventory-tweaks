@@ -1,11 +1,15 @@
 package dev.nikman.inventorytweaks;
 
 import dev.nikman.inventorytweaks.config.ModConfig;
+import dev.nikman.inventorytweaks.network.ClientNetworking;
+import dev.nikman.inventorytweaks.workstation.WorkstationStrip;
 import net.fabricmc.api.ClientModInitializer;
 
 public class NikmansInventoryTweaksClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		ModConfig.load();
+		ClientNetworking.register();
+		WorkstationStrip.register();
 	}
 }

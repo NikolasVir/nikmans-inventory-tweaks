@@ -63,10 +63,12 @@ Applies to Shulker Boxes & Ender Chests:
 
 ## 5. Portable Stateless Workstations
 
-*Status:* `Planned`
+*Status:* `Done`
 
-*Scope:* Client + Server (requires server support to open workstation menus
-without a placed block).
+*Scope:* Client + Server (server required to open workstation menus without a
+placed block and to sync Ender Chest contents; air right-click also works with
+the mod installed server-side only, while the attached inventory UI requires
+client + server).
 
 Applies to all 6 stateless workstations: Crafting Table, Stonecutter, Loom,
 Smithing Table, Cartography Table, and Grindstone.
@@ -75,9 +77,12 @@ Smithing Table, Cartography Table, and Grindstone.
   placeable block) opens its UI without placing it down.
 - **Optional (configurable, more intrusive):** Detecting any supported
   workstation in the player's inventory or nested containers (Bundles, Shulker
-  Boxes, Ender Chest) exposes it alongside the inventory UI (attached outside
-  the main inventory texture to preserve resource pack compatibility) to open
-  its normal vanilla UI directly.
+  Boxes, Ender Chest) exposes it alongside both the Survival and Creative
+  inventory UIs as inventory-slot-sized (18x18) vanilla-styled buttons
+  (attached outside the main inventory texture to preserve resource pack
+  compatibility) to open its normal vanilla UI directly, with a matching Back
+  button on the opened workstation screen to return to the inventory. Moves
+  above the Survival inventory when the recipe book is open.
 
 ## 6. Quick Container Insert & Highlights
 
@@ -120,7 +125,11 @@ Applies to Ender Chests, Shulker Boxes, and Bundles:
   active GUI resource packs (such as dark mode).
 - **Container nesting (`Ender Chest -> Shulker Box -> Bundle`):**
   - Strictly honors vanilla nesting restrictions (e.g. no Shulker Box inside a
-    Shulker Box) and guards against cyclic containers.
+    Shulker Box or Bundle) and guards against cyclic containers.
+  - Traversing the player's Ender Chest requires carrying an Ender Chest item
+    in the player's inventory (directly or nested inside another container);
+    Ender Chest contents are synced from the server to the client when the mod
+    is present on both sides.
   - **In-Inventory UI:** Recursive support through the full chain.
   - **Auto-Refill, Recursive Pick-Block & Portable Workstations:** Breadth-first
     search, infinite depth by default.
