@@ -16,7 +16,9 @@
   composable `@Inject` / MixinExtras (`@WrapOperation`) and avoid `@Overwrite`.
 - **Build & JDK:** Always build/run via `./gradlew` (`gradlew.bat`), which
   auto-provisions JDK 25 privately via `gradle-daemon-jvm.properties`. Do not
-  install global JDKs or modify system `PATH`.
+  install global JDKs or modify system `PATH`. Inspect local decompiled
+  Minecraft 26.3 sources in `.gradle/loom-cache` (generated via
+  `./gradlew genSources`) instead of guessing vanilla APIs or Mixin targets.
 - **Docs & Assets:** Keep markdown plain ASCII (no em-dashes or AI-isms).
   GitHub issues link one-way to [FEATURES.md](FEATURES.md) heading anchors.
   Never redistribute Mojang textures or assets in the repo.
