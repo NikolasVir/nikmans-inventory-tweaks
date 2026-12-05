@@ -1,7 +1,10 @@
 package dev.nikman.inventorytweaks.network;
 
+import dev.nikman.inventorytweaks.config.ModConfig;
 import dev.nikman.inventorytweaks.workstation.PortableWorkstation;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.client.Minecraft;
 import net.minecraft.world.inventory.PlayerEnderChestContainer;
 import net.minecraft.world.item.ItemStack;
 
@@ -20,6 +23,8 @@ public final class ClientNetworking {
 				enderChest.setItem(i, i < items.size() ? items.get(i) : ItemStack.EMPTY);
 			}
 		});
+
+		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> syncSearchOptions());
 	}
 
 	public static boolean isServerModPresent() {
@@ -29,6 +34,12 @@ public final class ClientNetworking {
 	public static void requestOpenWorkstation(PortableWorkstation workstation) {
 		if (isServerModPresent()) {
 			ClientPlayNetworking.send(new ModNetworking.OpenWorkstationPayload(workstation));
+		}
+	}
+
+	public static void syncSearchOptions() {
+		if (Minecraft.getInstance() != null && ClientPlayNetworking.canSend(ModNetworking.SyncSearchOptionsPayload.TYPE)) {
+			ClientPlayNetworking.send(new ModNetworking.SyncSearchOptionsPayload(ModConfig.get().toSearchOptions()));
 		}
 	}
 }

@@ -153,4 +153,78 @@ class ContainerSearchTest {
 		});
 		assertEquals(List.of("first"), visited);
 	}
+
+	@Test
+	void resolvesShallowestPathAcrossInventoryAndEnderChest() {
+		TestNode deepBundle = bundle("b_deep", item("stone"));
+		TestNode ecShulker = shulker("ec_shulker", item("dirt"), deepBundle);
+		List<ContainerSearch.IndexedItem<TestNode>> roots = List.of(
+				new ContainerSearch.IndexedItem<>(9, enderChest("ec")),
+				new ContainerSearch.IndexedItem<>(10, shulker("inv_shulker", item("cobble"), item("oak_planks")))
+		);
+		List<ContainerSearch.IndexedItem<TestNode>> ecItems = List.of(
+				new ContainerSearch.IndexedItem<>(4, ecShulker)
+		);
+
+		ContainerSearch.FoundPath[] oakPath = {null};
+		ContainerSearch.searchPaths(roots, () -> ecItems, ContainerSearch.Options.ALL.nestedOnly(), ADAPTER, (node, path) -> {
+			if (node.name.equals("oak_planks")) {
+				oakPath[0] = path;
+				return false;
+			}
+			return true;
+		});
+		assertEquals(
+				new ContainerSearch.FoundPath(false, 10, List.of(new ContainerSearch.Step(ContainerSearch.Kind.SHULKER_BOX, 1))),
+				oakPath[0]
+		);
+
+		ContainerSearch.FoundPath[] stonePath = {null};
+		ContainerSearch.searchPaths(roots, () -> ecItems, ContainerSearch.Options.ALL.nestedOnly(), ADAPTER, (node, path) -> {
+			if (node.name.equals("stone")) {
+				stonePath[0] = path;
+				return false;
+			}
+			return true;
+		});
+		assertEquals(
+				new ContainerSearch.FoundPath(true, 4, List.of(
+						new ContainerSearch.Step(ContainerSearch.Kind.SHULKER_BOX, 1),
+						new ContainerSearch.Step(ContainerSearch.Kind.BUNDLE, 0)
+				)),
+				stonePath[0]
+		);
+	}
+
+	@Test
+	void nestedOnlySkipsRootsAndContinuesPastFilteredPaths() {
+		List<ContainerSearch.IndexedItem<TestNode>> roots = List.of(
+				new ContainerSearch.IndexedItem<>(0, item("oak_planks")),
+				new ContainerSearch.IndexedItem<>(1, shulker("s_hotbar", item("oak_planks"))),
+				new ContainerSearch.IndexedItem<>(10, item("oak_planks"))
+		);
+
+		List<ContainerSearch.FoundPath> nestedMatches = new ArrayList<>();
+		ContainerSearch.searchPaths(roots, List::of, ContainerSearch.Options.ALL.nestedOnly(), ADAPTER, (node, path) -> {
+			if (node.name.equals("oak_planks")) {
+				nestedMatches.add(path);
+			}
+			return true;
+		});
+		assertEquals(
+				List.of(new ContainerSearch.FoundPath(false, 1, List.of(new ContainerSearch.Step(ContainerSearch.Kind.SHULKER_BOX, 0)))),
+				nestedMatches
+		);
+
+		// Simulate Auto-Refill filter: reject depth-0 hotbar (slot < 9), accept depth-0 main inv (slot >= 9) before depth-1.
+		ContainerSearch.FoundPath[] refillMatch = {null};
+		ContainerSearch.searchPaths(roots, List::of, ContainerSearch.Options.ALL, ADAPTER, (node, path) -> {
+			if (node.name.equals("oak_planks") && (!path.steps().isEmpty() || path.rootSlot() >= 9)) {
+				refillMatch[0] = path;
+				return false;
+			}
+			return true;
+		});
+		assertEquals(new ContainerSearch.FoundPath(false, 10, List.of()), refillMatch[0]);
+	}
 }

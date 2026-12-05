@@ -115,12 +115,20 @@ Applies to Ender Chests, Shulker Boxes, and Bundles:
 
 ## 7. Recursive Survival Pick-Block
 
-*Status:* `Planned`
+*Status:* `Done`
+
+*Scope:* Client + Server (server required to extract items from nested
+containers and update hotbar; also works server-side only for vanilla clients
+using default search options, while client syncs `maxContainerDepth` and
+source toggles).
 
 - Reuses Minecraft's vanilla Pick Block keybind (middle-click by default).
 - If the targeted block isn't in the player's direct inventory, pulls it into
   the hotbar from nested containers (Bundles, Shulker Boxes, Ender Chest) using
   the same breadth-first lookup as Auto-Refill.
+- Displaced hotbar items move to a free inventory slot, or atomically swap back
+  into the vacated container slot/bundle when the 36-slot inventory is full
+  (never destroying or self-nesting items).
 
 ## Notes
 

@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
 import dev.nikman.inventorytweaks.NikmansInventoryTweaks;
 import dev.nikman.inventorytweaks.container.ContainerSearch;
+import dev.nikman.inventorytweaks.network.ClientNetworking;
 import net.fabricmc.loader.api.FabricLoader;
 
 import java.io.IOException;
@@ -55,6 +56,7 @@ public final class ModConfig {
 		} catch (IOException e) {
 			NikmansInventoryTweaks.LOGGER.error("Failed to save config", e);
 		}
+		ClientNetworking.syncSearchOptions();
 	}
 
 	public ContainerSearch.Options toSearchOptions() {

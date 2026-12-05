@@ -3,6 +3,7 @@
 	"package": "dev.nikman.inventorytweaks.mixin",
 	"compatibilityLevel": "JAVA_25",
 	"mixins": [
+		"ServerGamePacketListenerImplMixin",
 		"SimpleContainerMixin"
 	],
 	"injectors": {

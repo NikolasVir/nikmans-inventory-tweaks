@@ -20,9 +20,18 @@ import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class ModNetworking {
+	private static final Map<UUID, ContainerSearch.Options> PLAYER_SEARCH_OPTIONS = new ConcurrentHashMap<>();
+
 	private ModNetworking() {
+	}
+
+	public static ContainerSearch.Options searchOptionsFor(ServerPlayer player) {
+		return PLAYER_SEARCH_OPTIONS.getOrDefault(player.getUUID(), ContainerSearch.Options.ALL);
 	}
 
 	public interface DirtyTrackable {
@@ -72,9 +81,32 @@ public final class ModNetworking {
 		}
 	}
 
+	public record SyncSearchOptionsPayload(ContainerSearch.Options options) implements CustomPacketPayload {
+		public static final Type<SyncSearchOptionsPayload> TYPE = new Type<>(
+				Identifier.fromNamespaceAndPath(NikmansInventoryTweaks.MOD_ID, "sync_search_options")
+		);
+		public static final StreamCodec<ByteBuf, SyncSearchOptionsPayload> STREAM_CODEC = StreamCodec.composite(
+				ContainerSearch.Options.STREAM_CODEC,
+				SyncSearchOptionsPayload::options,
+				SyncSearchOptionsPayload::new
+		);
+
+		@Override
+		public Type<SyncSearchOptionsPayload> type() {
+			return TYPE;
+		}
+	}
+
 	public static void register() {
 		PayloadTypeRegistry.clientboundPlay().register(SyncEnderChestPayload.TYPE, SyncEnderChestPayload.STREAM_CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(OpenWorkstationPayload.TYPE, OpenWorkstationPayload.STREAM_CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(SyncSearchOptionsPayload.TYPE, SyncSearchOptionsPayload.STREAM_CODEC);
+
+		ServerPlayNetworking.registerGlobalReceiver(SyncSearchOptionsPayload.TYPE, (payload, context) ->
+				PLAYER_SEARCH_OPTIONS.put(context.player().getUUID(), payload.options()));
+
+		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
+				PLAYER_SEARCH_OPTIONS.remove(handler.player.getUUID()));
 
 		ServerPlayNetworking.registerGlobalReceiver(OpenWorkstationPayload.TYPE, (payload, context) -> {
 			ServerPlayer player = context.player();
