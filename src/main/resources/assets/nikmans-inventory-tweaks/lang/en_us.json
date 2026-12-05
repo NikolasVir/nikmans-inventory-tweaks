@@ -11,5 +11,7 @@
   "config.nikmans-inventory-tweaks.option.sourceInventory": "Search Player Inventory",
   "config.nikmans-inventory-tweaks.option.sourceBundles": "Search Bundles",
   "config.nikmans-inventory-tweaks.option.sourceShulkerBoxes": "Search Shulker Boxes",
-  "config.nikmans-inventory-tweaks.option.sourceEnderChest": "Search Ender Chest"
+  "config.nikmans-inventory-tweaks.option.sourceEnderChest": "Search Ender Chest",
+  "key.category.nikmans-inventory-tweaks.general": "Nikman's Inventory Tweaks",
+  "key.nikmans-inventory-tweaks.sort": "Sort Inventory"
 }

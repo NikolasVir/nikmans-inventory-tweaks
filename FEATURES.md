@@ -53,10 +53,15 @@ Applies to Shulker Boxes & Ender Chests:
 
 ## 4. Inventory Auto-Sort Hotkey
 
-*Status:* `Planned`
+*Status:* `Done`
 
-- Hotkey to auto-sort whichever inventory the cursor is hovering over (hotbar
-  untouched).
+*Scope:* Client-only (uses standard vanilla container slot clicks, works on
+vanilla servers).
+
+- Hotkey in vanilla Controls (Middle Click by default, supports keyboard or
+  mouse bindings) to auto-sort whichever inventory the cursor is hovering over
+  (hotbar untouched; skips non-storage slots like crafting grids, result slots,
+  and Creative catalog tabs; ignored while typing in search/text fields).
 - Sort order: alphabetical (A-Z), merging stacks and placing larger stacks
   first; single fixed sort mode (no cycling between modes).
 - **Constraint:** Hotkey only, no GUI button.

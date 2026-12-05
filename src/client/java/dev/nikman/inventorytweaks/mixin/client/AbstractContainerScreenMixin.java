@@ -1,8 +1,12 @@
 package dev.nikman.inventorytweaks.mixin.client;
 
+import dev.nikman.inventorytweaks.sort.InventorySorter;
 import dev.nikman.inventorytweaks.workstation.WorkstationStrip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.inventory.Slot;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -10,12 +14,18 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(AbstractContainerScreen.class)
-public class AbstractContainerScreenMixin implements WorkstationStrip.ContainerPos {
+public abstract class AbstractContainerScreenMixin implements WorkstationStrip.ContainerPos, InventorySorter.ScreenAccess {
 	@Shadow
 	protected int leftPos;
 
 	@Shadow
 	protected int topPos;
+
+	@Shadow
+	protected @Nullable Slot hoveredSlot;
+
+	@Shadow
+	protected abstract void slotClicked(Slot slot, int slotId, int buttonNum, ContainerInput containerInput);
 
 	@Override
 	public int inventorytweaks$getLeftPos() {
@@ -25,6 +35,16 @@ public class AbstractContainerScreenMixin implements WorkstationStrip.ContainerP
 	@Override
 	public int inventorytweaks$getTopPos() {
 		return this.topPos;
+	}
+
+	@Override
+	public @Nullable Slot inventorytweaks$getHoveredSlot() {
+		return this.hoveredSlot;
+	}
+
+	@Override
+	public void inventorytweaks$clickSlot(Slot slot, int buttonNum, ContainerInput containerInput) {
+		this.slotClicked(slot, slot.index, buttonNum, containerInput);
 	}
 
 	@Inject(method = "hasClickedOutside", at = @At("RETURN"), cancellable = true)
