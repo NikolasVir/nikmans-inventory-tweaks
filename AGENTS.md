@@ -3,11 +3,15 @@
 - **Commits:** Use Conventional Commits; keep commit messages at 50 characters
   or fewer.
 - **Features:** Every feature added to the mod must be specified in
-  [FEATURES.md](FEATURES.md), keeping its description and implementation status
-  up to date.
+  [FEATURES.md](FEATURES.md), keeping its description, implementation status,
+  and client vs. server scope up to date.
 - **Design & Implementation:** Keep everything DRY, clean, idiomatic, and
   vanilla-first (fits in with vanilla mechanics, textures, and sounds).
-  Simplicity is king.
+  Work client-only whenever possible and only tap into the server when a
+  feature genuinely requires it. Simplicity is king: keep scope minimal and
+  avoid overscoping or over-engineering.
+- **Testing:** Do not overdo JUnit tests; only add useful tests that cover
+  actual logic (avoid trivial or boilerplate tests).
 - **Mixins:** Prefer Fabric API events first; when Mixins are needed, use
   composable `@Inject` / MixinExtras (`@WrapOperation`) and avoid `@Overwrite`.
 - **Build & JDK:** Always build/run via `./gradlew` (`gradlew.bat`), which

@@ -83,8 +83,8 @@ Applies to Ender Chests, Shulker Boxes, and Bundles:
     item if it fits.
   - Right-clicking an item while holding a container on the cursor pulls the
     item into the container if space is available.
-  - If full / doesn't fit, plays a subtle existing vanilla sound (no custom
-    sound; exact vanilla sound TBD).
+  - If full / doesn't fit, plays `SoundEvents.BUNDLE_INSERT_FAIL`
+    (`item.bundle.insert_fail`, no custom sound).
 - **Held-item container indicators & recursive insert:** Holding an item on the
   cursor checks containers recursively and shows a small square in the
   bottom-right corner:
@@ -112,6 +112,8 @@ Applies to Ender Chests, Shulker Boxes, and Bundles:
   (e.g. `crafting_table.png`, container textures) so they inherit active GUI
   resource packs (such as dark mode).
 - **Container nesting (`Ender Chest -> Shulker Box -> Bundle`):**
+  - Strictly honors vanilla nesting restrictions (e.g. no Shulker Box inside a
+    Shulker Box) and guards against cyclic containers.
   - **In-Inventory UI:** Recursive support through the full chain.
   - **Auto-Refill & Recursive Pick-Block:** Breadth-first search, infinite depth
     by default.
