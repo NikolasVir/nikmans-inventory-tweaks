@@ -34,3 +34,34 @@ vanilla-first feel without clutter.
 
 See [FEATURES.md](FEATURES.md) for full specifications and implementation
 status.
+
+## Showcase
+
+### In-Inventory Container UI & Nested Pinning
+
+![In-Inventory Container UI and nested pinning](docs/media/nested-container-ui.gif)
+
+### Quick Container Insert & Highlights
+
+![Quick container insert and Green/White/Red indicators](docs/media/quick-insert.gif)
+
+### Inventory Auto-Sort & Quick Item Transfer
+
+![Inventory auto-sort and quick item transfer](docs/media/quick-transfer-and-sort.gif)
+
+### Portable Stateless Workstations
+
+![Portable stateless workstations inventory strip](docs/media/workstations.png)
+
+## Building & Testing
+
+Requires no global JDK setup (`./gradlew` auto-provisions Java 25).
+
+```bash
+./gradlew build
+./gradlew runClientGametest
+```
+
+## License
+
+MIT License. See [LICENSE](LICENSE).
