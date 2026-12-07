@@ -105,15 +105,22 @@ Smithing Table, Cartography Table, and Grindstone.
 
 ## 6. Quick Container Insert & Highlights
 
-*Status:* `Planned`
+*Status:* `Done`
+
+*Scope:* Client + Server (server required to mutate Shulker Box, Ender Chest,
+and nested container contents and sync Ender Chest state; right-click quick
+insert also works server-side only for vanilla clients, while client renders
+held-item indicators and degrades to vanilla clicks on servers without the
+mod).
 
 Applies to Ender Chests, Shulker Boxes, and Bundles:
 
 - **Quick-insert (both directions, bundle-style):**
-  - Right-clicking a container while holding an item on the cursor inserts the
-    item if it fits.
-  - Right-clicking an item while holding a container on the cursor pulls the
-    item into the container if space is available.
+  - Right-clicking (or right-click dragging across) a container while holding
+    an item on the cursor inserts the item if it fits.
+  - Right-clicking (or right-click dragging across) items while holding a
+    container on the cursor pulls the items into the container if space is
+    available.
   - If full / doesn't fit, plays `SoundEvents.BUNDLE_INSERT_FAIL`
     (`item.bundle.insert_fail`, no custom sound).
 - **Held-item container indicators & recursive insert:** Holding an item on the

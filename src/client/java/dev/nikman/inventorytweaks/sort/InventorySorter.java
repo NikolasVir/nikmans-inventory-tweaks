@@ -46,6 +46,8 @@ public final class InventorySorter {
 		@Nullable Slot inventorytweaks$getSlotAt(double mouseX, double mouseY);
 
 		void inventorytweaks$clickSlot(Slot slot, int buttonNum, ContainerInput containerInput);
+
+		void inventorytweaks$cancelQuickCraft();
 	}
 
 	public static KeyMapping sortKey() {

@@ -3,6 +3,8 @@ package dev.nikman.inventorytweaks.gametest;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.nikman.inventorytweaks.config.ModConfig;
 import dev.nikman.inventorytweaks.config.ModConfigScreen;
+import dev.nikman.inventorytweaks.container.ContainerIndicatorOverlay;
+import dev.nikman.inventorytweaks.container.ContainerInsert.Indicator;
 import dev.nikman.inventorytweaks.sort.InventorySorter;
 import dev.nikman.inventorytweaks.transfer.QuickItemTransfer;
 import dev.nikman.inventorytweaks.workstation.PortableWorkstation;
@@ -83,6 +85,7 @@ public class InventoryTweaksClientGameTest implements FabricClientGameTest {
 			testRecursiveSurvivalPickBlock(context, singleplayer);
 			testAutoRefill(context, singleplayer);
 			testQuickItemTransfer(context, singleplayer);
+			testQuickContainerInsertAndHighlights(context, singleplayer);
 		} finally {
 			resetConfig();
 		}
@@ -1832,6 +1835,455 @@ public class InventoryTweaksClientGameTest implements FabricClientGameTest {
 		} finally {
 			context.getInput().releaseKey(QuickItemTransfer.transferAllKey());
 		}
+	}
+
+	private static void testQuickContainerInsertAndHighlights(
+			ClientGameTestContext context,
+			TestSingleplayerContext singleplayer
+	) {
+		singleplayer.getServer().runCommand("gamemode survival @a");
+		context.waitFor(client -> client.player != null && !client.player.hasInfiniteMaterials());
+
+		// 1. Indicators (Green/White/Red) + Direction 1 recursive insert (Ender Chest -> Shulker -> Bundle).
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			player.getEnderChestInventory().clearContent();
+
+			// Slot 9: Shulker with Diamond x10 (GREEN)
+			ItemStack greenShulker = new ItemStack(Items.SHULKER_BOX);
+			greenShulker.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List.of(new ItemStack(Items.DIAMOND, 10))));
+			player.getInventory().setItem(9, greenShulker);
+
+			// Slot 10: Empty Shulker (WHITE)
+			player.getInventory().setItem(10, new ItemStack(Items.SHULKER_BOX));
+
+			// Slot 11: 27/27 full Stone Shulker (RED)
+			List<ItemStack> fullStone = new java.util.ArrayList<>(27);
+			for (int i = 0; i < 27; i++) {
+				fullStone.add(new ItemStack(Items.STONE, 64));
+			}
+			ItemStack redShulker = new ItemStack(Items.SHULKER_BOX);
+			redShulker.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(fullStone));
+			player.getInventory().setItem(11, redShulker);
+
+			// Slot 12: Bundle with Diamond x4 (GREEN)
+			ItemStack greenBundle = new ItemStack(Items.BUNDLE);
+			greenBundle.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(List.of(new ItemStackTemplate(Items.DIAMOND, 4))));
+			player.getInventory().setItem(12, greenBundle);
+
+			// Slot 13: 64/64 full Stick Bundle (RED)
+			ItemStack redBundle = new ItemStack(Items.BUNDLE);
+			redBundle.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(List.of(new ItemStackTemplate(Items.STICK, 64))));
+			player.getInventory().setItem(13, redBundle);
+
+			// Slot 14: Ender Chest whose EC holds Shulker -> Bundle -> Diamond x5 (GREEN)
+			ItemStack ecBundle = new ItemStack(Items.BUNDLE);
+			ecBundle.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(List.of(new ItemStackTemplate(Items.DIAMOND, 5))));
+			ItemStack ecShulker = new ItemStack(Items.SHULKER_BOX);
+			ecShulker.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List.of(ecBundle)));
+			player.getEnderChestInventory().setItem(0, ecShulker);
+			player.getInventory().setItem(14, new ItemStack(Items.ENDER_CHEST));
+
+			// Slot 15: Diamond x20 to pick up onto cursor; Slot 16: Emerald x12; Slot 17: Dirt x8
+			player.getInventory().setItem(15, new ItemStack(Items.DIAMOND, 20));
+			player.getInventory().setItem(16, new ItemStack(Items.EMERALD, 12));
+			player.getInventory().setItem(17, new ItemStack(Items.DIRT, 8));
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+		});
+		context.waitFor(client -> client.player != null
+				&& !client.player.getEnderChestInventory().isEmpty()
+				&& client.player.getInventory().getItem(15).is(Items.DIAMOND));
+
+		context.getInput().pressKey(options -> options.keyInventory);
+		context.waitForScreen(InventoryScreen.class);
+		context.waitTicks(2);
+
+		// Pick up Diamond x20 onto cursor.
+		clickInventorySlot(context, 15, 0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().is(Items.DIAMOND));
+		context.waitTicks(2);
+
+		// Assert all 6 container indicators and capture screenshot.
+		assertSlotIndicator(context, 9, Indicator.GREEN);
+		assertSlotIndicator(context, 10, Indicator.WHITE);
+		assertSlotIndicator(context, 11, Indicator.RED);
+		assertSlotIndicator(context, 12, Indicator.GREEN);
+		assertSlotIndicator(context, 13, Indicator.RED);
+		assertSlotIndicator(context, 14, Indicator.GREEN);
+		context.takeScreenshot("quick_insert_indicators");
+
+		// Right-click Ender Chest (slot 14) -> Diamond x20 inserts recursively into EC -> Shulker -> Bundle (5 + 20 = 25).
+		clickInventorySlot(context, 14, 1);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().isEmpty());
+		context.waitTicks(2);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			ItemStack ecShulker = player.getEnderChestInventory().getItem(0);
+			ItemStack ecBundle = ecShulker.get(DataComponents.CONTAINER).copyOne();
+			List<ItemStack> bundleItems = ecBundle.get(DataComponents.BUNDLE_CONTENTS).itemCopies().toList();
+			assertSlot(bundleItems.get(0), Items.DIAMOND, 25, "EC -> Shulker -> Bundle merged 25 Diamonds");
+		});
+
+		// Pick up Emerald x12, right-click empty Shulker (slot 10) -> inserted cleanly.
+		clickInventorySlot(context, 16, 0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().is(Items.EMERALD));
+		clickInventorySlot(context, 10, 1);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().isEmpty());
+		context.waitTicks(2);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			ItemStack stored = player.getInventory().getItem(10).get(DataComponents.CONTAINER).copyOne();
+			assertSlot(stored, Items.EMERALD, 12, "empty Shulker received Emerald x12");
+		});
+
+		// Pick up Dirt x8, right-click 27/27 full Shulker (slot 11) -> fails cleanly (Dirt stays on cursor), then return Dirt.
+		clickInventorySlot(context, 17, 0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().is(Items.DIRT));
+		clickInventorySlot(context, 11, 1);
+		context.waitTicks(2);
+		context.runOnClient(client -> {
+			assertSlot(client.player.containerMenu.getCarried(), Items.DIRT, 8, "Dirt stays on cursor after clicking RED Shulker");
+		});
+		clickInventorySlot(context, 17, 0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().isEmpty());
+		context.waitTicks(2);
+
+		context.setScreen(() -> null);
+		context.waitForScreen(null);
+
+		// 2. Upward bubbling (nested Bundle -> parent Shulker) and partial overflow (GREEN -> RED).
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			player.getEnderChestInventory().clearContent();
+
+			ItemStack nestedBundle = new ItemStack(Items.BUNDLE);
+			nestedBundle.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(List.of(new ItemStackTemplate(Items.OAK_PLANKS, 50))));
+
+			List<ItemStack> slots = new java.util.ArrayList<>(27);
+			slots.add(nestedBundle); // slot 0: Bundle with 50 Oak Planks (room for 14)
+			for (int i = 1; i <= 25; i++) {
+				slots.add(new ItemStack(Items.STONE, 64)); // slots 1..25: full Stone
+			}
+			// slot 26: empty (room for 64 Oak Planks on bubble-up!)
+			slots.add(ItemStack.EMPTY);
+
+			ItemStack shulker = new ItemStack(Items.SHULKER_BOX);
+			shulker.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(slots));
+			player.getInventory().setItem(9, shulker);
+			player.getInventory().setItem(10, new ItemStack(Items.OAK_PLANKS, 32));
+			player.getInventory().setItem(11, new ItemStack(Items.OAK_PLANKS, 64));
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+		});
+		context.waitFor(client -> client.player != null && client.player.getInventory().getItem(9).is(Items.SHULKER_BOX));
+
+		context.getInput().pressKey(options -> options.keyInventory);
+		context.waitForScreen(InventoryScreen.class);
+		context.waitTicks(2);
+
+		// Pick up Oak Planks x32 -> right-click Shulker: 14 fill Bundle (64/64), 18 bubble up to Shulker slot 26!
+		clickInventorySlot(context, 10, 0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().is(Items.OAK_PLANKS));
+		assertSlotIndicator(context, 9, Indicator.GREEN);
+		clickInventorySlot(context, 9, 1);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().isEmpty());
+		context.waitTicks(2);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			List<ItemStack> slots = player.getInventory().getItem(9).get(DataComponents.CONTAINER).itemCopies().toList();
+			List<ItemStack> bundleItems = slots.get(0).get(DataComponents.BUNDLE_CONTENTS).itemCopies().toList();
+			assertSlot(bundleItems.get(0), Items.OAK_PLANKS, 64, "nested Bundle filled to 64");
+			assertSlot(slots.get(26), Items.OAK_PLANKS, 18, "bubbled remainder 18 into parent Shulker slot 26");
+		});
+
+		// Now pick up Oak Planks x64: Bundle is 64/64 full, Shulker slot 26 has 18 (room for 46) -> 46 bubble up, 18 stay on cursor, indicator flips to RED!
+		clickInventorySlot(context, 11, 0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().getCount() == 64);
+		assertSlotIndicator(context, 9, Indicator.GREEN);
+		clickInventorySlot(context, 9, 1);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().getCount() == 18);
+		context.waitTicks(2);
+		assertSlotIndicator(context, 9, Indicator.RED);
+
+		// Put remaining 18 back into slot 11.
+		clickInventorySlot(context, 11, 0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().isEmpty());
+		context.waitTicks(2);
+
+		context.setScreen(() -> null);
+		context.waitForScreen(null);
+
+		// 3. Direction 2 (cursor container -> clicked item) + Auto-Refill GUI guard + Nesting rules + Nested Bundle weight cap + Vanilla Bundle extract.
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			player.getEnderChestInventory().clearContent();
+			player.getInventory().setSelectedSlot(0);
+			player.connection.send(new ClientboundSetHeldSlotPacket(0));
+
+			player.getInventory().setItem(0, new ItemStack(Items.COBBLESTONE, 32)); // active hotbar slot (tests Auto-Refill guard!)
+			player.getInventory().setItem(1, new ItemStack(Items.COBBLESTONE, 64)); // reserve Cobblestone
+			player.getInventory().setItem(9, new ItemStack(Items.SHULKER_BOX)); // cursor Shulker
+			player.getInventory().setItem(10, new ItemStack(Items.ENDER_CHEST)); // cursor Ender Chest
+			player.getInventory().setItem(11, new ItemStack(Items.IRON_INGOT, 16));
+			player.getInventory().setItem(12, new ItemStack(Items.BUNDLE)); // Bundle to pull into Shulker
+			player.getInventory().setItem(13, new ItemStack(Items.SHULKER_BOX)); // second Shulker (must reject nesting!)
+
+			// Outer Bundle at 60/64 weight (Stick x52 + Inner Bundle(Oak Planks x4) = 52/64 + 4/64 + 4/64 = 60/64, remaining 4/64).
+			ItemStack innerBundle = new ItemStack(Items.BUNDLE);
+			innerBundle.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(List.of(new ItemStackTemplate(Items.OAK_PLANKS, 4))));
+			ItemStack outerBundle = new ItemStack(Items.BUNDLE);
+			outerBundle.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(List.of(
+					new ItemStackTemplate(Items.STICK, 52),
+					ItemStackTemplate.fromNonEmptyStack(innerBundle)
+			)));
+			player.getInventory().setItem(14, outerBundle);
+			player.getInventory().setItem(15, new ItemStack(Items.OAK_PLANKS, 10));
+
+			// Non-empty Bundle for vanilla empty-cursor right-click extract coexistence test.
+			ItemStack extractBundle = new ItemStack(Items.BUNDLE);
+			extractBundle.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(List.of(new ItemStackTemplate(Items.APPLE, 3))));
+			player.getInventory().setItem(16, extractBundle);
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+		});
+		context.waitFor(client -> client.player != null && client.player.getInventory().getItem(16).is(Items.BUNDLE));
+
+		context.getInput().pressKey(options -> options.keyInventory);
+		context.waitForScreen(InventoryScreen.class);
+		context.waitTicks(2);
+
+		// Pick up Shulker Box (slot 9) onto cursor.
+		clickInventorySlot(context, 9, 0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().is(Items.SHULKER_BOX));
+
+		// Holding Shulker Box: second Shulker (13) is RED, Bundle (12) is RED, Ender Chest (10) is WHITE.
+		assertSlotIndicator(context, 13, Indicator.RED);
+		assertSlotIndicator(context, 12, Indicator.RED);
+		assertSlotIndicator(context, 10, Indicator.WHITE);
+
+		// Right-click hotbar slot 0 (Cobblestone x32) while holding Shulker -> pulls into Shulker, hotbar 0 stays empty (no Auto-Refill!).
+		clickInventorySlot(context, 0, 1);
+		context.waitFor(client -> client.player != null && client.player.getInventory().getItem(0).isEmpty());
+		context.waitTicks(2);
+
+		// Right-click second Shulker (slot 13) -> nesting rejected, both Shulkers remain separate.
+		clickInventorySlot(context, 13, 1);
+		context.waitTicks(2);
+
+		// Right-click Bundle (slot 12) while holding Shulker -> pulls Bundle INTO cursor Shulker!
+		clickInventorySlot(context, 12, 1);
+		context.waitFor(client -> client.player != null && client.player.getInventory().getItem(12).isEmpty());
+		context.waitTicks(2);
+
+		// Right-click Ender Chest (slot 10) while holding Shulker -> inserts cursor Shulker INTO Ender Chest!
+		clickInventorySlot(context, 10, 1);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().isEmpty());
+		context.waitTicks(2);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			if (!player.getInventory().getItem(0).isEmpty()) {
+				throw new AssertionError("Expected hotbar slot 0 to stay empty (no Auto-Refill on GUI pull)");
+			}
+			assertSlot(player.getInventory().getItem(13), Items.SHULKER_BOX, 1, "second Shulker not nested into first Shulker");
+			ItemStack ecShulker = player.getEnderChestInventory().getItem(0);
+			assertSlot(ecShulker, Items.SHULKER_BOX, 1, "Shulker inserted into Ender Chest");
+			List<ItemStack> shulkerSlots = ecShulker.get(DataComponents.CONTAINER).itemCopies().toList();
+			assertSlot(shulkerSlots.get(0), Items.COBBLESTONE, 32, "Shulker pulled Cobblestone x32");
+			assertSlot(shulkerSlots.get(1), Items.BUNDLE, 1, "Shulker pulled Bundle");
+		});
+
+		// Pick up Ender Chest (slot 10) onto cursor, right-click Iron Ingot (slot 11) -> pulls into Ender Chest, then return Ender Chest.
+		clickInventorySlot(context, 10, 0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().is(Items.ENDER_CHEST));
+		clickInventorySlot(context, 11, 1);
+		context.waitFor(client -> client.player != null && client.player.getInventory().getItem(11).isEmpty());
+		clickInventorySlot(context, 10, 0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().isEmpty());
+		context.waitTicks(2);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			assertSlot(player.getEnderChestInventory().getItem(1), Items.IRON_INGOT, 16, "Ender Chest pulled Iron Ingot x16");
+		});
+
+		// Nested Bundle weight cap: Outer Bundle has 4/64 remaining -> inserting Oak Planks x10 adds only 4 into Inner Bundle, leaves 6 on cursor, flips RED.
+		clickInventorySlot(context, 15, 0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().getCount() == 10);
+		assertSlotIndicator(context, 14, Indicator.GREEN);
+		clickInventorySlot(context, 14, 1);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().getCount() == 6);
+		context.waitTicks(2);
+		assertSlotIndicator(context, 14, Indicator.RED);
+		clickInventorySlot(context, 15, 0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().isEmpty());
+		context.waitTicks(2);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			List<ItemStack> outerItems = player.getInventory().getItem(14).get(DataComponents.BUNDLE_CONTENTS).itemCopies().toList();
+			List<ItemStack> innerItems = outerItems.get(1).get(DataComponents.BUNDLE_CONTENTS).itemCopies().toList();
+			assertSlot(innerItems.get(0), Items.OAK_PLANKS, 8, "Inner Bundle capped at 4 + 4 = 8 Oak Planks by Outer Bundle weight");
+		});
+
+		// Vanilla Bundle empty-cursor right-click extract STILL works!
+		clickInventorySlot(context, 16, 1);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().is(Items.APPLE));
+		clickInventorySlot(context, 11, 0); // deposit extracted Apple into empty slot 11 before closing
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().isEmpty());
+		context.waitTicks(2);
+
+		context.setScreen(() -> null);
+		context.waitForScreen(null);
+
+		// 4. Right-click drag (sliding) with a cursor Shulker Box + starting from empty slot + item sliding across two Shulker Boxes.
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			player.getEnderChestInventory().clearContent();
+
+			player.getInventory().setItem(9, new ItemStack(Items.SHULKER_BOX));
+			player.getInventory().setItem(10, new ItemStack(Items.APPLE, 4));
+			// slot 11 intentionally empty (must NOT drop Shulker Box mid-slide!)
+			player.getInventory().setItem(12, new ItemStack(Items.ENDER_CHEST)); // must NOT swallow cursor Shulker mid-slide!
+			player.getInventory().setItem(13, new ItemStack(Items.SHULKER_BOX)); // incompatible, must be skipped cleanly
+			player.getInventory().setItem(14, new ItemStack(Items.STONE, 12));
+			player.getInventory().setItem(15, new ItemStack(Items.TORCH, 8));
+			// slot 16 empty, slot 17 Dirt x6 (test starting right-click drag on empty slot 16 -> slot 17)
+			player.getInventory().setItem(17, new ItemStack(Items.DIRT, 6));
+
+			// Row 2: item sliding across two Shulker Boxes (slot 18 has room for 10 Oak Planks, slot 19 empty, slot 20 Oak Planks x64)
+			List<ItemStack> almostFull = new java.util.ArrayList<>(27);
+			for (int i = 0; i < 26; i++) {
+				almostFull.add(new ItemStack(Items.COBBLESTONE, 64));
+			}
+			almostFull.add(new ItemStack(Items.OAK_PLANKS, 54)); // room for 10
+			ItemStack partialShulker = new ItemStack(Items.SHULKER_BOX);
+			partialShulker.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(almostFull));
+			player.getInventory().setItem(18, partialShulker);
+			player.getInventory().setItem(19, new ItemStack(Items.SHULKER_BOX));
+			player.getInventory().setItem(20, new ItemStack(Items.OAK_PLANKS, 64));
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+		});
+		context.waitFor(client -> client.player != null && client.player.getInventory().getItem(20).is(Items.OAK_PLANKS));
+
+		context.getInput().pressKey(options -> options.keyInventory);
+		context.waitForScreen(InventoryScreen.class);
+		context.waitTicks(2);
+
+		// Pick up Shulker Box (slot 9) onto cursor.
+		clickInventorySlot(context, 9, 0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().is(Items.SHULKER_BOX));
+		context.waitTicks(2);
+
+		// Hold Right-Click on slot 10 (Apple) and slide across slots 11 (empty), 12 (EC), 13 (Shulker), 14 (Stone), 15 (Torch).
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 10);
+		context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_RIGHT);
+		try {
+			context.waitTicks(2);
+			hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 11);
+			hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 12);
+			hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 13);
+			hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 14);
+			hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 15);
+		} finally {
+			context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_RIGHT);
+		}
+		context.waitTicks(2);
+
+		// Start a second right-click drag from EMPTY slot 16 and slide onto slot 17 (Dirt x6).
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 16);
+		context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_RIGHT);
+		try {
+			context.waitTicks(2);
+			hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 17);
+		} finally {
+			context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_RIGHT);
+		}
+		context.waitTicks(2);
+
+		// Put cursor Shulker Box back into slot 9.
+		clickInventorySlot(context, 9, 0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().isEmpty());
+		context.waitTicks(2);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			assertSlot(player.getInventory().getItem(9), Items.SHULKER_BOX, 1, "Shulker Box returned to slot 9");
+			assertSlot(player.getInventory().getItem(12), Items.ENDER_CHEST, 1, "Ender Chest untouched during Shulker slide");
+			assertSlot(player.getInventory().getItem(13), Items.SHULKER_BOX, 1, "second Shulker skipped during Shulker slide");
+			if (!player.getInventory().getItem(10).isEmpty()
+					|| !player.getInventory().getItem(14).isEmpty()
+					|| !player.getInventory().getItem(15).isEmpty()
+					|| !player.getInventory().getItem(17).isEmpty()) {
+				throw new AssertionError("Expected all swept items to be pulled into Shulker Box");
+			}
+			List<ItemStack> scooped = player.getInventory().getItem(9).get(DataComponents.CONTAINER).itemCopies().toList();
+			assertSlot(scooped.get(0), Items.APPLE, 4, "slid Apple");
+			assertSlot(scooped.get(1), Items.STONE, 12, "slid Stone");
+			assertSlot(scooped.get(2), Items.TORCH, 8, "slid Torch");
+			assertSlot(scooped.get(3), Items.DIRT, 6, "slid Dirt starting from empty slot");
+		});
+
+		// Pick up Oak Planks x64 (slot 20) and right-click slide across Shulker 18 (takes 10) -> Shulker 19 (takes 54).
+		clickInventorySlot(context, 20, 0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().getCount() == 64);
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 18);
+		context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_RIGHT);
+		try {
+			context.waitTicks(2);
+			hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 19);
+		} finally {
+			context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_RIGHT);
+		}
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().isEmpty());
+		context.waitTicks(2);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			List<ItemStack> s18 = player.getInventory().getItem(18).get(DataComponents.CONTAINER).itemCopies().toList();
+			assertSlot(s18.get(26), Items.OAK_PLANKS, 64, "first Shulker topped up to 64 on item slide");
+			ItemStack s19 = player.getInventory().getItem(19).get(DataComponents.CONTAINER).copyOne();
+			assertSlot(s19, Items.OAK_PLANKS, 54, "second Shulker received remaining 54 on item slide");
+		});
+
+		context.setScreen(() -> null);
+		context.waitForScreen(null);
+	}
+
+	private static void clickInventorySlot(ClientGameTestContext context, int containerSlot, int buttonNum) {
+		context.runOnClient(client -> {
+			AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) client.gui.screen();
+			for (Slot slot : screen.getMenu().slots) {
+				if (slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == containerSlot) {
+					((dev.nikman.inventorytweaks.sort.InventorySorter.ScreenAccess) screen).inventorytweaks$clickSlot(
+							slot, buttonNum, net.minecraft.world.inventory.ContainerInput.PICKUP
+					);
+					return;
+				}
+			}
+			throw new AssertionError("Inventory slot not found: " + containerSlot);
+		});
+	}
+
+	private static void assertSlotIndicator(ClientGameTestContext context, int containerSlot, Indicator expected) {
+		context.runOnClient(client -> {
+			AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) client.gui.screen();
+			for (Slot slot : screen.getMenu().slots) {
+				if (slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == containerSlot) {
+					Indicator actual = ContainerIndicatorOverlay.getDisplayedIndicator(screen, slot);
+					if (actual != expected) {
+						throw new AssertionError("Expected slot " + containerSlot + " indicator " + expected + " but got " + actual);
+					}
+					return;
+				}
+			}
+			throw new AssertionError("Inventory slot not found: " + containerSlot);
+		});
 	}
 
 	private static void hoverSlot(ClientGameTestContext context, java.util.function.Predicate<Slot> matcher) {
