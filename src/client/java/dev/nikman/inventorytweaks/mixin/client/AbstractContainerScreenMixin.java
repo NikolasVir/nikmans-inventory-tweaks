@@ -1,6 +1,7 @@
 package dev.nikman.inventorytweaks.mixin.client;
 
 import dev.nikman.inventorytweaks.container.ContainerIndicatorOverlay;
+import dev.nikman.inventorytweaks.container.InInventoryContainerUI;
 import dev.nikman.inventorytweaks.sort.InventorySorter;
 import dev.nikman.inventorytweaks.workstation.WorkstationStrip;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -76,8 +77,39 @@ public abstract class AbstractContainerScreenMixin implements WorkstationStrip.C
 
 	@Inject(method = "hasClickedOutside", at = @At("RETURN"), cancellable = true)
 	private void inventorytweaks$checkWorkstationButtons(double mx, double my, int xo, int yo, CallbackInfoReturnable<Boolean> cir) {
-		if (cir.getReturnValue() && WorkstationStrip.isOverButton((Screen) (Object) this, mx, my)) {
+		if (cir.getReturnValue()
+				&& (WorkstationStrip.isOverButton((Screen) (Object) this, mx, my)
+				|| InInventoryContainerUI.isOverPinnedPanel((AbstractContainerScreen<?>) (Object) this, mx, my))) {
 			cir.setReturnValue(false);
+		}
+	}
+
+	@Inject(method = "getHoveredSlot", at = @At("HEAD"), cancellable = true)
+	private void inventorytweaks$blockBaseHoverBehindPinnedPanel(double x, double y, CallbackInfoReturnable<@Nullable Slot> cir) {
+		if (InInventoryContainerUI.isOverPinnedPanel((AbstractContainerScreen<?>) (Object) this, x, y)) {
+			cir.setReturnValue(null);
+		}
+	}
+
+	@Inject(method = "extractCarriedItem", at = @At("HEAD"))
+	private void inventorytweaks$renderContainerPanels(
+			GuiGraphicsExtractor graphics,
+			int mouseX,
+			int mouseY,
+			CallbackInfo ci
+	) {
+		InInventoryContainerUI.renderPanels((AbstractContainerScreen<?>) (Object) this, graphics, mouseX, mouseY);
+	}
+
+	@Inject(method = "extractTooltip", at = @At("HEAD"), cancellable = true)
+	private void inventorytweaks$extractPinnedPanelTooltip(
+			GuiGraphicsExtractor graphics,
+			int mouseX,
+			int mouseY,
+			CallbackInfo ci
+	) {
+		if (InInventoryContainerUI.extractTooltip((AbstractContainerScreen<?>) (Object) this, graphics, mouseX, mouseY)) {
+			ci.cancel();
 		}
 	}
 

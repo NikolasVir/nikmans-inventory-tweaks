@@ -1,6 +1,7 @@
 package dev.nikman.inventorytweaks.workstation;
 
 import dev.nikman.inventorytweaks.config.ModConfig;
+import dev.nikman.inventorytweaks.container.InInventoryContainerUI;
 import dev.nikman.inventorytweaks.network.ClientNetworking;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
@@ -75,6 +76,17 @@ public final class WorkstationStrip {
 		@Override
 		protected void updateWidgetNarration(NarrationElementOutput output) {
 			this.defaultButtonNarrationText(output);
+		}
+
+		@Override
+		protected void extractTooltipForNextRenderPass(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+			Minecraft client = Minecraft.getInstance();
+			if (client != null
+					&& client.gui.screen() instanceof AbstractContainerScreen<?> containerScreen
+					&& InInventoryContainerUI.isOverPinnedPanel(containerScreen, mouseX, mouseY)) {
+				return;
+			}
+			super.extractTooltipForNextRenderPass(graphics, mouseX, mouseY);
 		}
 	}
 

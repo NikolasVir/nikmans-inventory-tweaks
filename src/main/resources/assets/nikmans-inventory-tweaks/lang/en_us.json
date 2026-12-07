@@ -14,5 +14,7 @@
   "config.nikmans-inventory-tweaks.option.sourceEnderChest": "Search Ender Chest",
   "key.category.nikmans-inventory-tweaks.general": "Nikman's Inventory Tweaks",
   "key.nikmans-inventory-tweaks.sort": "Sort Inventory",
-  "key.nikmans-inventory-tweaks.transfer_all": "Transfer All Items"
+  "key.nikmans-inventory-tweaks.transfer_all": "Transfer All Items",
+  "key.nikmans-inventory-tweaks.pin_container": "Pin Container UI",
+  "tooltip.nikmans-inventory-tweaks.pin_hint": "Press [%s] to pin"
 }

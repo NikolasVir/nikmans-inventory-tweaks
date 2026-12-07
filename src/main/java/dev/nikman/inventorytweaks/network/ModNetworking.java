@@ -1,7 +1,10 @@
 package dev.nikman.inventorytweaks.network;
 
 import dev.nikman.inventorytweaks.NikmansInventoryTweaks;
+import dev.nikman.inventorytweaks.container.ContainerPanelProtocol;
+import dev.nikman.inventorytweaks.container.ContainerPanelProtocol.ContainerLocator;
 import dev.nikman.inventorytweaks.container.ContainerSearch;
+import dev.nikman.inventorytweaks.refill.AutoRefill;
 import dev.nikman.inventorytweaks.workstation.PortableWorkstation;
 import io.netty.buffer.ByteBuf;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
@@ -11,10 +14,12 @@ import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.PlayerEnderChestContainer;
 import net.minecraft.world.item.ItemStack;
 
@@ -97,10 +102,137 @@ public final class ModNetworking {
 		}
 	}
 
+	private static final StreamCodec<ByteBuf, ContainerInput> CONTAINER_INPUT_CODEC = ByteBufCodecs.VAR_INT.map(
+			ordinal -> ordinal >= 0 && ordinal < ContainerInput.values().length ? ContainerInput.values()[ordinal] : ContainerInput.PICKUP,
+			Enum::ordinal
+	);
+
+	public record PinnedContainerClickPayload(
+			int containerId,
+			ContainerLocator locator,
+			int panelSlotIndex,
+			int buttonNum,
+			ContainerInput containerInput
+	) implements CustomPacketPayload {
+		public static final Type<PinnedContainerClickPayload> TYPE = new Type<>(
+				Identifier.fromNamespaceAndPath(NikmansInventoryTweaks.MOD_ID, "pinned_container_click")
+		);
+		public static final StreamCodec<ByteBuf, PinnedContainerClickPayload> STREAM_CODEC = StreamCodec.composite(
+				ByteBufCodecs.VAR_INT, PinnedContainerClickPayload::containerId,
+				ContainerLocator.STREAM_CODEC, PinnedContainerClickPayload::locator,
+				ByteBufCodecs.VAR_INT, PinnedContainerClickPayload::panelSlotIndex,
+				ByteBufCodecs.VAR_INT, PinnedContainerClickPayload::buttonNum,
+				CONTAINER_INPUT_CODEC, PinnedContainerClickPayload::containerInput,
+				PinnedContainerClickPayload::new
+		);
+
+		@Override
+		public Type<PinnedContainerClickPayload> type() {
+			return TYPE;
+		}
+	}
+
+	public record PinnedContainerQuickCraftPayload(
+			int containerId,
+			ContainerLocator locator,
+			int quickCraftType,
+			List<Integer> panelSlots
+	) implements CustomPacketPayload {
+		public static final Type<PinnedContainerQuickCraftPayload> TYPE = new Type<>(
+				Identifier.fromNamespaceAndPath(NikmansInventoryTweaks.MOD_ID, "pinned_container_quick_craft")
+		);
+		public static final StreamCodec<ByteBuf, PinnedContainerQuickCraftPayload> STREAM_CODEC = StreamCodec.composite(
+				ByteBufCodecs.VAR_INT, PinnedContainerQuickCraftPayload::containerId,
+				ContainerLocator.STREAM_CODEC, PinnedContainerQuickCraftPayload::locator,
+				ByteBufCodecs.VAR_INT, PinnedContainerQuickCraftPayload::quickCraftType,
+				ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list(27)), PinnedContainerQuickCraftPayload::panelSlots,
+				PinnedContainerQuickCraftPayload::new
+		);
+
+		@Override
+		public Type<PinnedContainerQuickCraftPayload> type() {
+			return TYPE;
+		}
+	}
+
+	public record PinnedBundleSelectPayload(
+			int containerId,
+			ContainerLocator locator,
+			int panelSlotIndex,
+			int selectedItemIndex
+	) implements CustomPacketPayload {
+		public static final Type<PinnedBundleSelectPayload> TYPE = new Type<>(
+				Identifier.fromNamespaceAndPath(NikmansInventoryTweaks.MOD_ID, "pinned_bundle_select")
+		);
+		public static final StreamCodec<ByteBuf, PinnedBundleSelectPayload> STREAM_CODEC = StreamCodec.composite(
+				ByteBufCodecs.VAR_INT, PinnedBundleSelectPayload::containerId,
+				ContainerLocator.STREAM_CODEC, PinnedBundleSelectPayload::locator,
+				ByteBufCodecs.VAR_INT, PinnedBundleSelectPayload::panelSlotIndex,
+				ByteBufCodecs.VAR_INT, PinnedBundleSelectPayload::selectedItemIndex,
+				PinnedBundleSelectPayload::new
+		);
+
+		@Override
+		public Type<PinnedBundleSelectPayload> type() {
+			return TYPE;
+		}
+	}
+
 	public static void register() {
 		PayloadTypeRegistry.clientboundPlay().register(SyncEnderChestPayload.TYPE, SyncEnderChestPayload.STREAM_CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(OpenWorkstationPayload.TYPE, OpenWorkstationPayload.STREAM_CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(SyncSearchOptionsPayload.TYPE, SyncSearchOptionsPayload.STREAM_CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(PinnedContainerClickPayload.TYPE, PinnedContainerClickPayload.STREAM_CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(PinnedContainerQuickCraftPayload.TYPE, PinnedContainerQuickCraftPayload.STREAM_CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(PinnedBundleSelectPayload.TYPE, PinnedBundleSelectPayload.STREAM_CODEC);
+
+		ServerPlayNetworking.registerGlobalReceiver(PinnedBundleSelectPayload.TYPE, (payload, context) -> {
+			ServerPlayer player = context.player();
+			if (player.isSpectator() || !player.isAlive() || player.containerMenu.containerId != payload.containerId()) {
+				return;
+			}
+			ContainerPanelProtocol.selectBundleItem(
+					player,
+					player.containerMenu,
+					payload.locator(),
+					payload.panelSlotIndex(),
+					payload.selectedItemIndex()
+			);
+			player.containerMenu.broadcastChanges();
+		});
+
+		ServerPlayNetworking.registerGlobalReceiver(PinnedContainerClickPayload.TYPE, (payload, context) -> {
+			ServerPlayer player = context.player();
+			if (player.isSpectator() || !player.isAlive() || player.containerMenu.containerId != payload.containerId()) {
+				return;
+			}
+			ContainerPanelProtocol.applyClick(
+					player,
+					player.containerMenu,
+					payload.locator(),
+					payload.panelSlotIndex(),
+					payload.buttonNum(),
+					payload.containerInput()
+			);
+			player.containerMenu.broadcastChanges();
+			AutoRefill.syncSnapshot(player);
+		});
+
+		ServerPlayNetworking.registerGlobalReceiver(PinnedContainerQuickCraftPayload.TYPE, (payload, context) -> {
+			ServerPlayer player = context.player();
+			if (player.isSpectator() || !player.isAlive() || player.containerMenu.containerId != payload.containerId()) {
+				return;
+			}
+			ContainerPanelProtocol.applyQuickCraft(
+					player,
+					player.containerMenu,
+					payload.locator(),
+					payload.quickCraftType(),
+					payload.panelSlots()
+			);
+			player.containerMenu.broadcastChanges();
+			AutoRefill.syncSnapshot(player);
+		});
 
 		ServerPlayNetworking.registerGlobalReceiver(SyncSearchOptionsPayload.TYPE, (payload, context) ->
 				PLAYER_SEARCH_OPTIONS.put(context.player().getUUID(), payload.options()));

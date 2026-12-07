@@ -30,6 +30,7 @@ import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.CrafterMenu;
 import net.minecraft.world.inventory.EnchantmentMenu;
 import net.minecraft.world.inventory.FurnaceResultSlot;
+import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.BundleItem;
 import net.minecraft.world.item.ItemStack;
@@ -106,7 +107,7 @@ public final class QuickItemTransfer {
 		if (hovered == null) {
 			hovered = access.inventorytweaks$getHoveredSlot();
 		}
-		if (hovered == null || !hovered.hasItem()) {
+		if (hovered == null || !hovered.hasItem() || !isTransferableSlot(screen.getMenu(), hovered)) {
 			return true;
 		}
 
@@ -154,7 +155,8 @@ public final class QuickItemTransfer {
 		if ((mouseTransferAll || modifierTransferAll)
 				&& screen.getMenu().getCarried().isEmpty()
 				&& clicked != null
-				&& clicked.hasItem()) {
+				&& clicked.hasItem()
+				&& isTransferableSlot(screen.getMenu(), clicked)) {
 			transferInventoryOfSlot(screen, clicked);
 			return false;
 		}
@@ -166,11 +168,11 @@ public final class QuickItemTransfer {
 			return true;
 		}
 
-		if (clicked == null) {
+		if (clicked == null || !isTransferableSlot(screen.getMenu(), clicked)) {
 			return true;
 		}
 
-		boolean clickedPlayerSide = isPlayerSlot(clicked);
+		boolean clickedSourceSide = isSourcePrimarySide(screen.getMenu(), clicked);
 		long now = Util.getMillis();
 
 		if (!clicked.hasItem()) {
@@ -183,20 +185,24 @@ public final class QuickItemTransfer {
 				session.clearLastShiftClick();
 				return false;
 			}
-			session.startShiftDrag(clickedPlayerSide);
+			session.startShiftDrag(clickedSourceSide);
 			return false;
 		}
 
 		if (!isValidSourceSlot(clicked, client.player)) {
-			session.startShiftDrag(clickedPlayerSide);
+			session.startShiftDrag(clickedSourceSide);
 			return false;
 		}
 
 		ItemStack movedCopy = clicked.getItem().copy();
-		session.startShiftDrag(clickedPlayerSide);
+		session.startShiftDrag(clickedSourceSide);
 		session.shiftDragVisitedSlots.add(clicked.index);
-		moveWholeStack(screen, clicked, clickedPlayerSide, true, null);
-		session.recordShiftClick(clicked.index, now, movedCopy, clickedPlayerSide);
+		if (screen.getMenu() instanceof InventoryMenu) {
+			access.inventorytweaks$clickSlot(clicked, 0, ContainerInput.QUICK_MOVE);
+		} else {
+			moveWholeStack(screen, clicked, clickedSourceSide, true, null);
+		}
+		session.recordShiftClick(clicked.index, now, movedCopy, clickedSourceSide);
 		return false;
 	}
 
@@ -214,7 +220,7 @@ public final class QuickItemTransfer {
 
 		ScreenAccess access = (ScreenAccess) screen;
 		Slot hovered = access.inventorytweaks$getSlotAt(event.x(), event.y());
-		if (hovered == null) {
+		if (hovered == null || !isTransferableSlot(screen.getMenu(), hovered)) {
 			return true;
 		}
 
@@ -226,8 +232,8 @@ public final class QuickItemTransfer {
 			session.startShiftDrag(null);
 		}
 
-		boolean slotIsPlayer = isPlayerSlot(hovered);
-		if (session.shiftDragFromPlayer != null && session.shiftDragFromPlayer != slotIsPlayer) {
+		boolean slotIsPrimary = isSourcePrimarySide(screen.getMenu(), hovered);
+		if (session.shiftDragFromPlayer != null && session.shiftDragFromPlayer != slotIsPrimary) {
 			return false;
 		}
 
@@ -235,19 +241,26 @@ public final class QuickItemTransfer {
 				&& isValidSourceSlot(hovered, client.player)
 				&& session.shiftDragVisitedSlots.add(hovered.index)) {
 			if (session.shiftDragFromPlayer == null) {
-				session.shiftDragFromPlayer = slotIsPlayer;
+				session.shiftDragFromPlayer = slotIsPrimary;
 			}
-			moveWholeStack(screen, hovered, slotIsPlayer, true, null);
+			if (screen.getMenu() instanceof InventoryMenu) {
+				access.inventorytweaks$clickSlot(hovered, 0, ContainerInput.QUICK_MOVE);
+			} else {
+				moveWholeStack(screen, hovered, slotIsPrimary, true, null);
+			}
 		}
 		return false;
 	}
 
 	/**
-	 * Moves the entire inventory containing {@code clicked} (player main inventory or open container)
-	 * into the receiving inventory. Hotbar slots (0..8) are never taken from or placed into.
+	 * Moves the entire section containing {@code clicked} into the receiving section:
+	 * - Main inventory (9..35) -> container (hotbar untouched)
+	 * - Container -> main inventory (9..35) (hotbar untouched)
+	 * - Explicitly clicking hotbar (0..8) -> container (or main inventory on Survival InventoryScreen)
 	 */
 	public static boolean transferInventoryOfSlot(AbstractContainerScreen<?> screen, Slot clicked) {
-		if (!isEligibleScreen(screen) || !screen.getMenu().getCarried().isEmpty() || !clicked.hasItem()) {
+		AbstractContainerMenu menu = screen.getMenu();
+		if (!isEligibleScreen(screen) || !menu.getCarried().isEmpty() || !clicked.hasItem() || !isTransferableSlot(menu, clicked)) {
 			return false;
 		}
 		Minecraft client = Minecraft.getInstance();
@@ -256,14 +269,37 @@ public final class QuickItemTransfer {
 			return false;
 		}
 
-		boolean fromPlayer = isPlayerSlot(clicked);
-		if (fromPlayer && isHotbarSlot(clicked)) {
-			return false;
+		if (menu instanceof InventoryMenu) {
+			boolean fromHotbar = isHotbarSlot(clicked);
+			List<Slot> sourceSlots = collectInventorySectionSlots(menu, fromHotbar);
+			for (Slot source : sourceSlots) {
+				if (!menu.getCarried().isEmpty()) {
+					break;
+				}
+				if (source.hasItem() && isValidSourceSlot(source, player)) {
+					moveWholeStack(screen, source, fromHotbar, true, null);
+				}
+			}
+			return true;
 		}
 
-		List<Slot> sourceSlots = collectSideSlots(screen.getMenu(), fromPlayer, false);
+		boolean fromPlayer = isPlayerSlot(clicked);
+		if (fromPlayer && isHotbarSlot(clicked)) {
+			List<Slot> hotbarSlots = collectInventorySectionSlots(menu, true);
+			for (Slot source : hotbarSlots) {
+				if (!menu.getCarried().isEmpty()) {
+					break;
+				}
+				if (source.hasItem() && isValidSourceSlot(source, player)) {
+					moveWholeStack(screen, source, true, false, null);
+				}
+			}
+			return true;
+		}
+
+		List<Slot> sourceSlots = collectSideSlots(menu, fromPlayer, false);
 		for (Slot source : sourceSlots) {
-			if (!screen.getMenu().getCarried().isEmpty()) {
+			if (!menu.getCarried().isEmpty()) {
 				break;
 			}
 			if (source.hasItem() && isValidSourceSlot(source, player)) {
@@ -292,9 +328,9 @@ public final class QuickItemTransfer {
 		if (player == null) {
 			return;
 		}
-		boolean hoveredIsPlayer = isPlayerSlot(hovered);
-		boolean toContainer = direction == Direction.PUSH_TO_CONTAINER;
-		boolean sourceIsHovered = (hoveredIsPlayer && toContainer) || (!hoveredIsPlayer && !toContainer);
+		boolean hoveredIsPrimary = isSourcePrimarySide(screen.getMenu(), hovered);
+		boolean toUpper = direction == Direction.PUSH_TO_CONTAINER;
+		boolean sourceIsHovered = (hoveredIsPrimary && toUpper) || (!hoveredIsPrimary && !toUpper);
 
 		ItemStack reference = hovered.getItem().copy();
 		for (int step = 0; step < count; step++) {
@@ -307,13 +343,13 @@ public final class QuickItemTransfer {
 				source = hovered;
 				preferredTargetId = null;
 			} else {
-				source = findMatchingSourceSlot(screen.getMenu(), toContainer, reference, player);
+				source = findMatchingSourceSlot(screen.getMenu(), toUpper, reference, player);
 				preferredTargetId = hovered.index;
 			}
 			if (source == null || !source.hasItem() || !isValidSourceSlot(source, player)) {
 				break;
 			}
-			if (!moveSingleItem(screen, source, toContainer, true, preferredTargetId)) {
+			if (!moveSingleItem(screen, source, toUpper, true, preferredTargetId)) {
 				break;
 			}
 		}
@@ -328,9 +364,9 @@ public final class QuickItemTransfer {
 			return;
 		}
 		ItemStack reference = hovered.getItem().copy();
-		boolean hoveredIsPlayer = isPlayerSlot(hovered);
-		boolean toContainer = direction == Direction.PUSH_TO_CONTAINER;
-		@Nullable Integer preferredTargetId = ((hoveredIsPlayer && !toContainer) || (!hoveredIsPlayer && toContainer))
+		boolean hoveredIsPrimary = isSourcePrimarySide(screen.getMenu(), hovered);
+		boolean toUpper = direction == Direction.PUSH_TO_CONTAINER;
+		@Nullable Integer preferredTargetId = ((hoveredIsPrimary && !toUpper) || (!hoveredIsPrimary && toUpper))
 				? hovered.index
 				: null;
 		transferAllMatchingByStack(screen, reference, direction, preferredTargetId);
@@ -535,17 +571,21 @@ public final class QuickItemTransfer {
 		return snapshots;
 	}
 
-	private static List<Slot> collectSideSlots(AbstractContainerMenu menu, boolean playerSide, boolean includeHotbar) {
+	private static List<Slot> collectSideSlots(AbstractContainerMenu menu, boolean primarySide, boolean includeHotbar) {
+		if (menu instanceof InventoryMenu) {
+			// On Survival InventoryScreen: primarySide (lower) = hotbar (0..8), upper side = main inventory (9..35).
+			return collectInventorySectionSlots(menu, primarySide);
+		}
 		List<Slot> result = new ArrayList<>();
 		for (Slot slot : menu.slots) {
 			if (!slot.isActive()) {
 				continue;
 			}
 			boolean slotIsPlayer = isPlayerSlot(slot);
-			if (slotIsPlayer != playerSide) {
+			if (slotIsPlayer != primarySide) {
 				continue;
 			}
-			if (playerSide) {
+			if (primarySide) {
 				int containerSlot = slot.getContainerSlot();
 				if (containerSlot < 0 || containerSlot >= Inventory.INVENTORY_SIZE) {
 					continue;
@@ -559,11 +599,28 @@ public final class QuickItemTransfer {
 		return result;
 	}
 
+	private static List<Slot> collectInventorySectionSlots(AbstractContainerMenu menu, boolean hotbar) {
+		List<Slot> result = new ArrayList<>();
+		for (Slot slot : menu.slots) {
+			if (!slot.isActive() || !(slot.container instanceof Inventory)) {
+				continue;
+			}
+			int cs = slot.getContainerSlot();
+			if (hotbar ? (cs >= 0 && cs < Inventory.SELECTION_SIZE) : (cs >= Inventory.SELECTION_SIZE && cs < Inventory.INVENTORY_SIZE)) {
+				result.add(slot);
+			}
+		}
+		return result;
+	}
+
 	private static boolean isEligibleScreen(AbstractContainerScreen<?> screen) {
 		if (screen instanceof CreativeModeInventoryScreen) {
 			return false;
 		}
 		AbstractContainerMenu menu = screen.getMenu();
+		if (menu instanceof InventoryMenu) {
+			return true;
+		}
 		if (menu instanceof AbstractCraftingMenu || menu instanceof CrafterMenu) {
 			return false;
 		}
@@ -583,6 +640,30 @@ public final class QuickItemTransfer {
 			}
 		}
 		return false;
+	}
+
+	private static boolean isTransferableSlot(AbstractContainerMenu menu, Slot slot) {
+		if (!slot.isActive()) {
+			return false;
+		}
+		if (menu instanceof InventoryMenu) {
+			// On Survival InventoryScreen, transfer only between main inventory (9..35) and hotbar (0..8); skip crafting grid/armor/offhand.
+			return slot.container instanceof Inventory
+					&& slot.getContainerSlot() >= 0
+					&& slot.getContainerSlot() < Inventory.INVENTORY_SIZE;
+		}
+		if (isPlayerSlot(slot)) {
+			int cs = slot.getContainerSlot();
+			return cs >= 0 && cs < Inventory.INVENTORY_SIZE;
+		}
+		return true;
+	}
+
+	private static boolean isSourcePrimarySide(AbstractContainerMenu menu, Slot slot) {
+		if (menu instanceof InventoryMenu) {
+			return isHotbarSlot(slot);
+		}
+		return isPlayerSlot(slot);
 	}
 
 	private static boolean isPlayerSlot(Slot slot) {

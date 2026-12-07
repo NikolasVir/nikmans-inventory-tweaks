@@ -36,22 +36,33 @@ vanilla servers).
   stacks (including different item types) in one motion.
 - **`Space` + Left-Click (configurable key):** Click any item while holding
   `Space` to move that entire inventory (or as much as fits) into the receiving
-  inventory (hotbar untouched; ignored while typing in text fields).
-- Supports all containers, including special-slot blocks (e.g. Furnaces,
+  inventory (clicking main inventory or a container leaves the hotbar untouched;
+  clicking directly on a hotbar item moves the hotbar; ignored while typing in
+  text fields).
+- Supports all containers (plus hotbar <-> main inventory on the Survival
+  inventory screen), including special-slot blocks (e.g. Furnaces,
   Smokers, Blast Furnaces, Brewing Stands):
   - Only inserts valid items for each slot (e.g. an egg cannot go into fuel).
   - Prioritizes fuel over material when an item fits both (e.g. logs go into
     fuel first, then material; blaze powder into brewing fuel first).
-- **Constraint:** Does not support crafting interfaces.
+- **Constraint:** Does not support crafting interfaces (and skips the 2x2
+  crafting grid on the Survival inventory screen).
 
 ## 3. In-Inventory Container UI
 
-*Status:* `Planned`
+*Status:* `Done`
+
+*Scope:* Client + Server (client renders floating hover previews and pinned
+panels sliced from vanilla GUI textures, degrading to preview-only on vanilla
+servers; server validates container locators, applies virtual-slot actions
+including drag-split and mod features, and syncs Ender Chest / inventory
+updates).
 
 Applies to Shulker Boxes & Ender Chests:
 
-- Hovering opens a floating chest-style UI alongside the vanilla tooltip, with
-  all items visible and selectable:
+- Hovering opens a floating chest-style UI replacing the redundant vanilla
+  item-list tooltip (showing a compact pin-hotkey hint tooltip when pinning is
+  available), with all items visible and selectable:
   - Matches the color of the opened Shulker Box.
   - Ender Chests use a subtle End Portal-like animated UI style instead.
 - Client-only fallback: preview-only when the mod is not on the server.

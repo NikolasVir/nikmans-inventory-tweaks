@@ -5,6 +5,9 @@ import dev.nikman.inventorytweaks.config.ModConfig;
 import dev.nikman.inventorytweaks.config.ModConfigScreen;
 import dev.nikman.inventorytweaks.container.ContainerIndicatorOverlay;
 import dev.nikman.inventorytweaks.container.ContainerInsert.Indicator;
+import dev.nikman.inventorytweaks.container.ContainerPanelLayout;
+import dev.nikman.inventorytweaks.container.ContainerPanelLayout.Rect;
+import dev.nikman.inventorytweaks.container.InInventoryContainerUI;
 import dev.nikman.inventorytweaks.sort.InventorySorter;
 import dev.nikman.inventorytweaks.transfer.QuickItemTransfer;
 import dev.nikman.inventorytweaks.workstation.PortableWorkstation;
@@ -38,6 +41,7 @@ import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.inventory.AnvilMenu;
 import net.minecraft.world.inventory.BrewingStandMenu;
 import net.minecraft.world.inventory.ChestMenu;
@@ -47,6 +51,7 @@ import net.minecraft.world.inventory.ShulkerBoxMenu;
 import net.minecraft.world.inventory.SimpleContainerData;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.inventory.SmokerMenu;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemStackTemplate;
@@ -86,6 +91,7 @@ public class InventoryTweaksClientGameTest implements FabricClientGameTest {
 			testAutoRefill(context, singleplayer);
 			testQuickItemTransfer(context, singleplayer);
 			testQuickContainerInsertAndHighlights(context, singleplayer);
+			testInInventoryContainerUI(context, singleplayer);
 		} finally {
 			resetConfig();
 		}
@@ -1411,18 +1417,6 @@ public class InventoryTweaksClientGameTest implements FabricClientGameTest {
 			assertSlot(player.getInventory().getItem(9), Items.APPLE, 3, "Space + click on empty slot must not transfer");
 		});
 
-		// Space + Left-Click on hotbar slot 0 must do nothing (hotbar untouched & cursor stays empty).
-		spaceClickSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 0);
-		context.waitTicks(2);
-		singleplayer.getServer().runOnServer(server -> {
-			ServerPlayer player = getSinglePlayer(server);
-			assertSlot(player.getInventory().getItem(0), Items.TORCH, 7, "hotbar untouched on Space + click over hotbar");
-			assertSlot(player.getInventory().getItem(9), Items.APPLE, 3, "main inv untouched when Space + clicking hotbar");
-			if (!player.containerMenu.getCarried().isEmpty()) {
-				throw new AssertionError("Expected empty cursor after Space + clicking hotbar");
-			}
-		});
-
 		// Space + Left-Click on any main inventory item (slot 10 Dirt): moves Apple & Dirt to chest, leaves hotbar Torch untouched.
 		spaceClickSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 10);
 		context.waitFor(client -> client.player != null && client.player.getInventory().getItem(9).isEmpty() && client.player.getInventory().getItem(10).isEmpty());
@@ -1452,6 +1446,19 @@ public class InventoryTweaksClientGameTest implements FabricClientGameTest {
 			assertSlot(player.getInventory().getItem(9), Items.STONE, 10, "main inv Stone");
 			assertSlot(player.getInventory().getItem(10), Items.APPLE, 3, "main inv Apple");
 			assertSlot(player.getInventory().getItem(11), Items.DIRT, 5, "main inv Dirt");
+		});
+
+		// Explicit Space + Left-Click directly on hotbar slot 0 moves hotbar into chest while leaving main inventory untouched!
+		spaceClickSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 0);
+		context.waitFor(client -> client.player != null && client.player.getInventory().getItem(0).isEmpty());
+		context.waitTicks(2);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			if (!player.getInventory().getItem(0).isEmpty()) {
+				throw new AssertionError("Expected hotbar Torch to move to chest on explicit Space + click");
+			}
+			assertSlot(spaceChest.getItem(0), Items.TORCH, 7, "chest received hotbar Torch");
+			assertSlot(player.getInventory().getItem(9), Items.STONE, 10, "main inv untouched when Space + clicking hotbar");
 		});
 
 		// Overflow test: 5 stacks in chest, only 2 empty main inv slots (hotbar has empty slots) -> only 2 move, hotbar untouched.
@@ -1824,6 +1831,104 @@ public class InventoryTweaksClientGameTest implements FabricClientGameTest {
 
 		context.setScreen(() -> null);
 		context.waitForScreen(null);
+
+		// 9. Survival InventoryScreen (no pinned panel): hotbar <-> main inventory Shift+Drag, Mouse Wheel, Space + Click, armor equip, and 2x2 crafting grid guard.
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			player.getInventory().setItem(0, new ItemStack(Items.APPLE, 4));
+			player.getInventory().setItem(1, new ItemStack(Items.STONE, 8));
+			player.getInventory().setItem(2, new ItemStack(Items.COBBLESTONE, 10));
+			player.getInventory().setItem(3, new ItemStack(Items.TORCH, 6));
+			player.getInventory().setItem(4, new ItemStack(Items.GOLD_INGOT, 5));
+			player.getInventory().setItem(5, new ItemStack(Items.DIAMOND_HELMET));
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+		});
+		context.waitFor(client -> client.player != null && client.player.getInventory().getItem(5).is(Items.DIAMOND_HELMET));
+
+		context.getInput().pressKey(options -> options.keyInventory);
+		context.waitForScreen(InventoryScreen.class);
+		context.waitTicks(2);
+
+		// Vanilla armor equip preservation: Shift + Left-Click on Diamond Helmet in hotbar slot 5 equips to Head slot!
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 5);
+		context.getInput().holdKey(InputConstants.KEY_LSHIFT);
+		try {
+			context.waitTick();
+			context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		} finally {
+			context.getInput().releaseKey(InputConstants.KEY_LSHIFT);
+		}
+		context.waitFor(client -> client.player != null && client.player.getItemBySlot(EquipmentSlot.HEAD).is(Items.DIAMOND_HELMET));
+		context.waitTicks(2);
+
+		// Shift + Left-Click Drag across hotbar slots 0..1 -> moves Apple & Stone up to main inventory.
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 0);
+		context.getInput().holdKey(InputConstants.KEY_LSHIFT);
+		context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		try {
+			context.waitTicks(2);
+			hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 1);
+		} finally {
+			context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
+			context.getInput().releaseKey(InputConstants.KEY_LSHIFT);
+		}
+		context.waitTicks(3);
+
+		// Scroll UP on hotbar slot 2 (Cobblestone x10) -> pushes 1 Cobblestone up to main inventory, then scroll DOWN pulls 1 back.
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 2);
+		context.getInput().scroll(1.0);
+		context.waitFor(client -> client.player != null && client.player.getInventory().getItem(2).getCount() == 9);
+		context.waitTicks(2);
+		context.getInput().scroll(-1.0);
+		context.waitFor(client -> client.player != null && client.player.getInventory().getItem(2).getCount() == 10);
+		context.waitTicks(2);
+
+		// Space + Left-Click on hotbar slot 3 (Torch x6) -> moves remaining hotbar (slots 2..4) up to main inventory!
+		spaceClickSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 3);
+		context.waitFor(client -> client.player != null && client.player.getInventory().getItem(4).isEmpty());
+		context.waitTicks(2);
+
+		// Place 1 Apple into 2x2 crafting slot (index 1) and Space + Left-Click main inventory slot 10 (Stone):
+		// main inventory moves down to hotbar, while the 2x2 crafting grid item stays untouched!
+		context.runOnClient(client -> {
+			AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) client.gui.screen();
+			dev.nikman.inventorytweaks.sort.InventorySorter.ScreenAccess access =
+					(dev.nikman.inventorytweaks.sort.InventorySorter.ScreenAccess) screen;
+			Slot inv9 = null;
+			for (Slot s : screen.getMenu().slots) {
+				if (s.container instanceof net.minecraft.world.entity.player.Inventory && s.getContainerSlot() == 9) {
+					inv9 = s;
+					break;
+				}
+			}
+			access.inventorytweaks$clickSlot(inv9, 0, net.minecraft.world.inventory.ContainerInput.PICKUP);
+			access.inventorytweaks$clickSlot(screen.getMenu().getSlot(1), 1, net.minecraft.world.inventory.ContainerInput.PICKUP);
+			access.inventorytweaks$clickSlot(inv9, 0, net.minecraft.world.inventory.ContainerInput.PICKUP);
+		});
+		context.waitTicks(2);
+
+		spaceClickSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 10);
+		context.waitFor(client -> client.player != null && client.player.getInventory().getItem(10).isEmpty());
+		context.waitTicks(2);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			assertSlot(player.getItemBySlot(EquipmentSlot.HEAD), Items.DIAMOND_HELMET, 1, "Diamond Helmet equipped via Shift+Click");
+			assertSlot(player.inventoryMenu.getSlot(1).getItem(), Items.APPLE, 1, "2x2 crafting grid untouched by Space+Click");
+			assertSlot(player.getInventory().getItem(0), Items.APPLE, 3, "main inv Apple moved to hotbar");
+			assertSlot(player.getInventory().getItem(1), Items.STONE, 8, "main inv Stone moved to hotbar");
+			assertSlot(player.getInventory().getItem(2), Items.COBBLESTONE, 10, "main inv Cobblestone moved to hotbar");
+			assertSlot(player.getInventory().getItem(3), Items.TORCH, 6, "main inv Torch moved to hotbar");
+			assertSlot(player.getInventory().getItem(4), Items.GOLD_INGOT, 5, "main inv Gold Ingot moved to hotbar");
+		});
+
+		context.setScreen(() -> null);
+		context.waitForScreen(null);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
+		});
 	}
 
 	private static void spaceClickSlot(ClientGameTestContext context, java.util.function.Predicate<Slot> matcher) {
@@ -2253,6 +2358,795 @@ public class InventoryTweaksClientGameTest implements FabricClientGameTest {
 
 		context.setScreen(() -> null);
 		context.waitForScreen(null);
+	}
+
+	private static void testInInventoryContainerUI(
+			ClientGameTestContext context,
+			TestSingleplayerContext singleplayer
+	) {
+		singleplayer.getServer().runCommand("gamemode survival @a");
+		context.waitFor(client -> client.player != null && !client.player.hasInfiniteMaterials());
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			player.getEnderChestInventory().clearContent();
+
+			// Inside Ender Chest: slot 0 = Blue Shulker Box with unsorted items + a Bundle; slot 1 = cyclic Ender Chest.
+			ItemStack blueShulker = new ItemStack(Items.DYED_SHULKER_BOX.pick(DyeColor.BLUE));
+			blueShulker.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List.of(
+					new ItemStack(Items.TORCH, 10),
+					new ItemStack(Items.APPLE, 4),
+					new ItemStack(Items.OAK_PLANKS, 16),
+					new ItemStack(Items.OAK_PLANKS, 20),
+					new ItemStack(Items.BUNDLE)
+			)));
+			player.getEnderChestInventory().setItem(0, blueShulker);
+			player.getEnderChestInventory().setItem(1, new ItemStack(Items.ENDER_CHEST));
+			player.getEnderChestInventory().setItem(2, new ItemStack(Items.GOLD_INGOT, 8));
+
+			// Player inventory: slot 0 = Stick x5 (hotbar), slot 9 = Ender Chest, slot 10 = Red Shulker Box, slot 17 = Diamond x12 (right side, uncovered by pinned panels).
+			player.getInventory().setItem(0, new ItemStack(Items.STICK, 5));
+			player.getInventory().setItem(9, new ItemStack(Items.ENDER_CHEST));
+			ItemStack redShulker = new ItemStack(Items.DYED_SHULKER_BOX.pick(DyeColor.RED));
+			redShulker.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List.of(new ItemStack(Items.EMERALD, 6))));
+			player.getInventory().setItem(10, redShulker);
+			player.getInventory().setItem(17, new ItemStack(Items.DIAMOND, 12));
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+		});
+		context.waitFor(client -> client.player != null
+				&& !client.player.getEnderChestInventory().isEmpty()
+				&& client.player.getInventory().getItem(17).is(Items.DIAMOND));
+
+		context.getInput().pressKey(options -> options.keyInventory);
+		context.waitForScreen(InventoryScreen.class);
+		context.waitTicks(2);
+
+		// Hover Red Shulker Box (slot 10): floating preview appears (not yet pinned).
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 10);
+		context.runOnClient(client -> {
+			AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) client.gui.screen();
+			if (InInventoryContainerUI.getPreviewRect(screen) == null) {
+				throw new AssertionError("Expected floating preview for hovered Red Shulker Box");
+			}
+			if (InInventoryContainerUI.getPinnedCount(screen) != 0) {
+				throw new AssertionError("Expected 0 pinned panels before tapping Alt");
+			}
+		});
+		context.takeScreenshot("in_inventory_shulker_preview");
+
+		// Hover Ender Chest (slot 9) and tap Alt -> pins Ender Chest panel (count == 1).
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 9);
+		context.getInput().pressKey(InInventoryContainerUI.pinContainerKey());
+		context.waitTicks(2);
+		context.runOnClient(client -> {
+			AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) client.gui.screen();
+			if (InInventoryContainerUI.getPinnedCount(screen) != 1) {
+				throw new AssertionError("Expected 1 pinned panel (Ender Chest), got " + InInventoryContainerUI.getPinnedCount(screen));
+			}
+		});
+		context.takeScreenshot("in_inventory_ender_chest_pinned");
+
+		// Hover Blue Shulker at EC slot 0 inside pinned Ender Chest -> preview appears, Alt pins it on top (count == 2).
+		hoverTopPinnedSlot(context, 0);
+		context.runOnClient(client -> {
+			AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) client.gui.screen();
+			if (InInventoryContainerUI.getPreviewRect(screen) == null) {
+				throw new AssertionError("Expected nested Blue Shulker Box preview inside pinned Ender Chest");
+			}
+		});
+		context.getInput().pressKey(InInventoryContainerUI.pinContainerKey());
+		context.waitTicks(2);
+		context.runOnClient(client -> {
+			AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) client.gui.screen();
+			if (InInventoryContainerUI.getPinnedCount(screen) != 2) {
+				throw new AssertionError("Expected 2 pinned panels (EC + nested Blue Shulker), got " + InInventoryContainerUI.getPinnedCount(screen));
+			}
+		});
+		context.takeScreenshot("in_inventory_nested_pinned");
+
+		// Mod Feature #4 (Auto-Sort) inside pinned Blue Shulker Box: sorts & merges Oak Planks without Bundle swallowing anything!
+		hoverTopPinnedSlot(context, 0);
+		context.getInput().pressKey(InventorySorter.sortKey());
+		context.waitTicks(3);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			List<ItemStack> items = player.getEnderChestInventory().getItem(0).get(DataComponents.CONTAINER).itemCopies().toList();
+			assertSlot(items.get(0), Items.APPLE, 4, "sorted Blue Shulker slot 0");
+			assertSlot(items.get(1), Items.BUNDLE, 1, "sorted Blue Shulker slot 1");
+			assertSlot(items.get(2), Items.OAK_PLANKS, 36, "sorted & merged Blue Shulker slot 2");
+			assertSlot(items.get(3), Items.TORCH, 10, "sorted Blue Shulker slot 3");
+		});
+
+		// Mod Feature #2 (Mouse Wheel scroll down) inside pinned Blue Shulker Box slot 3 (Torch x10) -> pulls 1 Torch into player inventory!
+		hoverTopPinnedSlot(context, 3);
+		context.getInput().scroll(-1.0);
+		context.waitTicks(3);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			List<ItemStack> items = player.getEnderChestInventory().getItem(0).get(DataComponents.CONTAINER).itemCopies().toList();
+			assertSlot(items.get(3), Items.TORCH, 9, "Blue Shulker Torch decremented by scroll down");
+			assertSlot(player.getInventory().getItem(11), Items.TORCH, 1, "player received 1 Torch from pinned Shulker");
+		});
+
+		// Vanilla interaction: hotbar number-key SWAP (key '1' -> hotbar slot 0) on pinned Blue Shulker slot 0 (Apple x4 <-> Stick x5)!
+		hoverTopPinnedSlot(context, 0);
+		context.getInput().pressKey(options -> options.keyHotbarSlots[0]);
+		context.waitTicks(3);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			assertSlot(player.getInventory().getItem(0), Items.APPLE, 4, "hotbar slot 0 swapped Apple from pinned Shulker");
+			List<ItemStack> items = player.getEnderChestInventory().getItem(0).get(DataComponents.CONTAINER).itemCopies().toList();
+			assertSlot(items.get(0), Items.STICK, 5, "pinned Shulker received swapped Stick");
+		});
+
+		// Pick up Diamond x12 from base inventory slot 17 while panels stay pinned!
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 17);
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().is(Items.DIAMOND));
+		context.waitTicks(2);
+
+		// Right-click drag-split 1 Diamond each into pinned Blue Shulker slots 5 and 6 (2 placed, 10 remain on cursor)!
+		hoverTopPinnedSlot(context, 5);
+		context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_RIGHT);
+		try {
+			context.waitTicks(2);
+			hoverTopPinnedSlot(context, 6);
+		} finally {
+			context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_RIGHT);
+		}
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().getCount() == 10);
+		context.waitTicks(2);
+
+		// Mod Feature #6: Right-click Bundle at pinned Blue Shulker slot 1 -> Quick-inserts remaining 10 Diamonds into Bundle!
+		hoverTopPinnedSlot(context, 1);
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_RIGHT);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().isEmpty());
+		context.waitTicks(3);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			List<ItemStack> items = player.getEnderChestInventory().getItem(0).get(DataComponents.CONTAINER).itemCopies().toList();
+			assertSlot(items.get(5), Items.DIAMOND, 1, "drag-split Diamond slot 5");
+			assertSlot(items.get(6), Items.DIAMOND, 1, "drag-split Diamond slot 6");
+			List<ItemStack> bundleItems = items.get(1).get(DataComponents.BUNDLE_CONTENTS).itemCopies().toList();
+			assertSlot(bundleItems.get(0), Items.DIAMOND, 10, "Quick-inserted 10 Diamonds into Bundle inside pinned Shulker");
+		});
+
+		// Vanilla Shift + Left-Click inside pinned Blue Shulker slot 5 (Diamond x1) -> quick-moves to player inventory.
+		hoverTopPinnedSlot(context, 5);
+		context.getInput().holdKey(InputConstants.KEY_LSHIFT);
+		try {
+			context.waitTick();
+			context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		} finally {
+			context.getInput().releaseKey(InputConstants.KEY_LSHIFT);
+		}
+		context.waitTicks(3);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			List<ItemStack> items = player.getEnderChestInventory().getItem(0).get(DataComponents.CONTAINER).itemCopies().toList();
+			if (!items.get(5).isEmpty()) {
+				throw new AssertionError("Expected pinned Shulker slot 5 to be empty after Shift+Click");
+			}
+		});
+
+		// Clicking outside pops ONLY the topmost pinned UI (Blue Shulker popped -> Ender Chest remains pinned!).
+		context.getInput().setCursorPos(4.0, 4.0);
+		context.waitTicks(2);
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(2);
+		context.runOnClient(client -> {
+			AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) client.gui.screen();
+			if (InInventoryContainerUI.getPinnedCount(screen) != 1) {
+				throw new AssertionError("Expected clicking outside to pop only topmost panel (remaining 1), got " + InInventoryContainerUI.getPinnedCount(screen));
+			}
+		});
+
+		// Tapping Alt when not hovering a new container pops the remaining Ender Chest panel (count == 0).
+		context.getInput().pressKey(InInventoryContainerUI.pinContainerKey());
+		context.waitTicks(2);
+		context.runOnClient(client -> {
+			AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) client.gui.screen();
+			if (InInventoryContainerUI.getPinnedCount(screen) != 0) {
+				throw new AssertionError("Expected Alt tap to pop final pinned panel, got " + InInventoryContainerUI.getPinnedCount(screen));
+			}
+		});
+
+		// Stale-container auto-pop: pin Red Shulker (slot 10), then pick up Red Shulker from slot 10 -> panel MUST auto-pop!
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 10);
+		context.getInput().pressKey(InInventoryContainerUI.pinContainerKey());
+		context.waitTicks(2);
+		context.runOnClient(client -> {
+			AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) client.gui.screen();
+			if (InInventoryContainerUI.getPinnedCount(screen) != 1) {
+				throw new AssertionError("Expected Red Shulker Box pinned");
+			}
+		});
+		clickInventorySlot(context, 10, 0);
+		context.waitTicks(2);
+		context.runOnClient(client -> {
+			AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) client.gui.screen();
+			if (InInventoryContainerUI.getPinnedCount(screen) != 0) {
+				throw new AssertionError("Expected pinned panel to auto-pop when backing Shulker Box is picked up");
+			}
+		});
+		clickInventorySlot(context, 10, 0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().isEmpty());
+		context.waitTicks(2);
+
+		// Pin Ender Chest, then press E (inventory key) -> closes screen and clears all pinned panels.
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 9);
+		context.getInput().pressKey(InInventoryContainerUI.pinContainerKey());
+		context.waitTicks(2);
+		context.getInput().pressKey(options -> options.keyInventory);
+		context.waitForScreen(null);
+
+		// 2. Regression tests for user-reported cases:
+		// - Hotbar Shift+Left-Click Drag (Crafting Table, Ender Chest, Loom, Bundle) + Hotbar Scroll into pinned Shulker Box.
+		// - Bundle inside pinned Shulker Box: Bundle tooltip (no WorkstationStrip bleed-through), scroll selection, and right-click extract.
+		context.runOnClient(client -> {
+			ModConfig.get().inventoryWorkstations = true;
+			ModConfig.save();
+		});
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			player.getEnderChestInventory().clearContent();
+
+			ItemStack nestedBundle = new ItemStack(Items.BUNDLE);
+			nestedBundle.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(List.of(
+					new ItemStackTemplate(Items.EMERALD, 3),
+					new ItemStackTemplate(Items.GOLD_INGOT, 2)
+			)));
+			ItemStack shulker = new ItemStack(Items.SHULKER_BOX);
+			shulker.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List.of(nestedBundle)));
+
+			player.getInventory().setItem(0, new ItemStack(Items.CRAFTING_TABLE));
+			player.getInventory().setItem(1, new ItemStack(Items.ENDER_CHEST));
+			player.getInventory().setItem(2, new ItemStack(Items.LOOM));
+			player.getInventory().setItem(3, new ItemStack(Items.BUNDLE));
+			player.getInventory().setItem(4, new ItemStack(Items.COBBLESTONE, 10));
+			player.getInventory().setItem(17, shulker); // right side so pinned Shulker sits cleanly above without covering hotbar
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+		});
+		context.waitFor(client -> client.player != null && client.player.getInventory().getItem(17).is(Items.SHULKER_BOX));
+
+		context.getInput().pressKey(options -> options.keyInventory);
+		context.waitForScreen(InventoryScreen.class);
+		context.waitTicks(2);
+
+		// Pin Shulker Box at slot 17.
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 17);
+		context.getInput().pressKey(InInventoryContainerUI.pinContainerKey());
+		context.waitTicks(2);
+
+		// Shift + Left-Click Drag across hotbar slots 0..3 (Crafting Table, Ender Chest, Loom, Bundle) -> ALL 4 enter pinned Shulker!
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 0);
+		context.getInput().holdKey(InputConstants.KEY_LSHIFT);
+		context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		try {
+			context.waitTicks(2);
+			hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 1);
+			hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 2);
+			hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 3);
+		} finally {
+			context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
+			context.getInput().releaseKey(InputConstants.KEY_LSHIFT);
+		}
+		context.waitTicks(3);
+
+		// Scroll UP on hotbar slot 4 (Cobblestone x10) -> pushes 1 Cobblestone into pinned Shulker!
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 4);
+		context.getInput().scroll(1.0);
+		context.waitTicks(3);
+
+		// Space + Left-Click on hotbar slot 4 (Cobblestone x9) -> moves remaining hotbar into pinned Shulker!
+		spaceClickSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 4);
+		context.waitTicks(3);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			for (int i = 0; i <= 4; i++) {
+				if (!player.getInventory().getItem(i).isEmpty()) {
+					throw new AssertionError("Expected hotbar slot " + i + " to be moved into pinned Shulker, got " + player.getInventory().getItem(i));
+				}
+			}
+			List<ItemStack> sItems = player.getInventory().getItem(17).get(DataComponents.CONTAINER).itemCopies().toList();
+			assertSlot(sItems.get(1), Items.CRAFTING_TABLE, 1, "Crafting Table swept from hotbar");
+			assertSlot(sItems.get(2), Items.ENDER_CHEST, 1, "Ender Chest swept from hotbar");
+			assertSlot(sItems.get(3), Items.LOOM, 1, "Loom swept from hotbar");
+			assertSlot(sItems.get(4), Items.BUNDLE, 1, "Bundle swept from hotbar");
+			assertSlot(sItems.get(5), Items.COBBLESTONE, 10, "Cobblestone scrolled & Space+Clicked from hotbar");
+		});
+
+		// Hover Bundle at slot 0 inside pinned Shulker -> scroll selects item inside Bundle, capture screenshot, right-click extracts selected item!
+		hoverTopPinnedSlot(context, 0);
+		context.getInput().scroll(-1.0);
+		context.waitTicks(3);
+		context.takeScreenshot("in_inventory_pinned_bundle_tooltip");
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			ItemStack bundleInShulker = player.getInventory().getItem(17).get(DataComponents.CONTAINER).copyOne();
+			int selected = net.minecraft.world.item.BundleItem.getSelectedItemIndex(bundleInShulker);
+			if (selected < 0) {
+				throw new AssertionError("Expected scrolling over Bundle inside pinned Shulker to select an item, got " + selected);
+			}
+		});
+
+		// Right-click Bundle inside pinned Shulker (empty cursor) -> extracts selected item onto cursor, then deposit into empty slot 10!
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_RIGHT);
+		context.waitFor(client -> client.player != null && !client.player.containerMenu.getCarried().isEmpty());
+		context.waitTicks(2);
+		clickInventorySlot(context, 10, 0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().isEmpty());
+		context.waitTicks(2);
+
+		context.setScreen(() -> null);
+		context.waitForScreen(null);
+
+		// 3A. Chest screen (ContainerScreen): pin a Shulker Box sitting INSIDE a Chest, transfer items, and verify server Chest NBT persists.
+		SimpleContainer chestWithShulker = new SimpleContainer(27);
+		ItemStack chestShulker = new ItemStack(Items.DYED_SHULKER_BOX.pick(DyeColor.LIME));
+		chestShulker.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List.of(
+				new ItemStack(Items.DIAMOND, 4),
+				new ItemStack(Items.EMERALD, 3)
+		)));
+		chestWithShulker.setItem(18, chestShulker);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			player.getInventory().setItem(0, new ItemStack(Items.STICK, 2));
+			player.getInventory().setItem(17, new ItemStack(Items.IRON_INGOT, 7));
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+			player.openMenu(new SimpleMenuProvider(
+					(id, inv, p) -> ChestMenu.threeRows(id, inv, chestWithShulker),
+					Component.literal("Shulker Chest")
+			));
+		});
+		context.waitForScreen(ContainerScreen.class);
+		context.waitTicks(2);
+
+		// Pin the Shulker Box in chest slot 18 (bottom chest row so panel opens cleanly above without occluding player inventory).
+		hoverSlot(context, slot -> !(slot.container instanceof net.minecraft.world.entity.player.Inventory) && slot.getContainerSlot() == 18);
+		context.getInput().pressKey(InInventoryContainerUI.pinContainerKey());
+		context.waitTicks(2);
+		context.runOnClient(client -> {
+			AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) client.gui.screen();
+			if (InInventoryContainerUI.getPinnedCount(screen) != 1) {
+				throw new AssertionError("Expected Chest Shulker Box pinned, got " + InInventoryContainerUI.getPinnedCount(screen));
+			}
+		});
+
+		// Shift + Left-Click player slot 17 (Iron Ingot x7) -> enters the PINNED Shulker Box, NOT the Chest!
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 17);
+		context.getInput().holdKey(InputConstants.KEY_LSHIFT);
+		try {
+			context.waitTick();
+			context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		} finally {
+			context.getInput().releaseKey(InputConstants.KEY_LSHIFT);
+		}
+		context.waitTicks(3);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			if (!chestWithShulker.getItem(0).isEmpty()) {
+				throw new AssertionError("Expected Shift+Click with pinned Shulker to route into pinned Shulker, not Chest slot 0");
+			}
+			List<ItemStack> sItems = chestWithShulker.getItem(18).get(DataComponents.CONTAINER).itemCopies().toList();
+			assertSlot(sItems.get(2), Items.IRON_INGOT, 7, "Iron Ingot entered Chest's pinned Shulker Box");
+			if (!player.getInventory().getItem(17).isEmpty()) {
+				throw new AssertionError("Expected player slot 17 empty after Shift+Click into Chest Shulker");
+			}
+		});
+
+		// Space + Left-Click inside pinned Chest Shulker (slot 0 Diamond) -> dumps all 3 stacks into main inv (9..35), leaving hotbar untouched!
+		hoverTopPinnedSlot(context, 0);
+		context.getInput().holdKey(QuickItemTransfer.transferAllKey());
+		try {
+			context.waitTick();
+			context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		} finally {
+			context.getInput().releaseKey(QuickItemTransfer.transferAllKey());
+		}
+		context.waitTicks(3);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			assertSlot(player.getInventory().getItem(0), Items.STICK, 2, "hotbar untouched on pinned panel Space+Click");
+			assertSlot(player.getInventory().getItem(9), Items.DIAMOND, 4, "dumped Diamond to main inv");
+			assertSlot(player.getInventory().getItem(10), Items.EMERALD, 3, "dumped Emerald to main inv");
+			assertSlot(player.getInventory().getItem(11), Items.IRON_INGOT, 7, "dumped Iron Ingot to main inv");
+			if (!chestWithShulker.getItem(18).get(DataComponents.CONTAINER).copyOne().isEmpty()) {
+				throw new AssertionError("Expected Chest Shulker Box empty after Space+Click dump");
+			}
+		});
+
+		context.getInput().pressKey(options -> options.keyInventory);
+		context.waitForScreen(null);
+		context.waitTicks(2);
+
+		// 3B. 3-level deep pinning (Shulker -> Ender Chest -> Blue Shulker) + cyclic Ender Chest guard + cascade auto-pop.
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			player.getEnderChestInventory().clearContent();
+
+			ItemStack innerBlue = new ItemStack(Items.DYED_SHULKER_BOX.pick(DyeColor.BLUE));
+			innerBlue.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List.of(new ItemStack(Items.NETHER_STAR, 1))));
+			player.getEnderChestInventory().setItem(0, innerBlue);
+			player.getEnderChestInventory().setItem(1, new ItemStack(Items.ENDER_CHEST));
+
+			ItemStack outerShulker = new ItemStack(Items.SHULKER_BOX);
+			outerShulker.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List.of(new ItemStack(Items.ENDER_CHEST))));
+			player.getInventory().setItem(17, outerShulker);
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+		});
+		context.waitFor(client -> client.player != null
+				&& client.player.getInventory().getItem(17).is(Items.SHULKER_BOX)
+				&& !client.player.getEnderChestInventory().isEmpty());
+
+		context.getInput().pressKey(options -> options.keyInventory);
+		context.waitForScreen(InventoryScreen.class);
+		context.waitTicks(2);
+
+		// Level 1: pin outer Shulker at slot 17.
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 17);
+		context.getInput().pressKey(InInventoryContainerUI.pinContainerKey());
+		context.waitTicks(2);
+		// Level 2: pin Ender Chest at slot 0 inside outer Shulker.
+		hoverTopPinnedSlot(context, 0);
+		context.getInput().pressKey(InInventoryContainerUI.pinContainerKey());
+		context.waitTicks(2);
+
+		// Cyclic Ender Chest guard: hovering Ender Chest at slot 1 inside pinned Ender Chest must NOT show a duplicate preview!
+		hoverTopPinnedSlot(context, 1);
+		context.runOnClient(client -> {
+			AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) client.gui.screen();
+			if (InInventoryContainerUI.getPinnedCount(screen) != 2) {
+				throw new AssertionError("Expected 2 pinned panels (Shulker -> EC), got " + InInventoryContainerUI.getPinnedCount(screen));
+			}
+			if (InInventoryContainerUI.getPreviewRect(screen) != null) {
+				throw new AssertionError("Expected cyclic Ender Chest inside pinned Ender Chest to show NO duplicate preview");
+			}
+		});
+
+		// Level 3: pin Blue Shulker at slot 0 inside pinned Ender Chest (count == 3)!
+		hoverTopPinnedSlot(context, 0);
+		context.getInput().pressKey(InInventoryContainerUI.pinContainerKey());
+		context.waitTicks(2);
+		context.runOnClient(client -> {
+			AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) client.gui.screen();
+			if (InInventoryContainerUI.getPinnedCount(screen) != 3) {
+				throw new AssertionError("Expected 3-level pinned stack (Shulker -> EC -> Blue Shulker), got " + InInventoryContainerUI.getPinnedCount(screen));
+			}
+		});
+
+		// Pick up root Shulker Box (slot 17): cascade auto-pop must collapse all 3 pinned panels cleanly!
+		clickInventorySlot(context, 17, 0);
+		context.waitTicks(2);
+		context.runOnClient(client -> {
+			AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) client.gui.screen();
+			if (InInventoryContainerUI.getPinnedCount(screen) != 0) {
+				throw new AssertionError("Expected picking up root Shulker to cascade-pop all 3 panels, got "
+						+ InInventoryContainerUI.getPinnedCount(screen)
+						+ " | slot17=" + client.player.getInventory().getItem(17)
+						+ " | menuSlot17=" + screen.getMenu().getSlot(17).getItem()
+						+ " | carried=" + screen.getMenu().getCarried()
+						+ " | menu=" + screen.getMenu().getClass().getSimpleName()
+						+ " id=" + screen.getMenu().containerId);
+			}
+		});
+		clickInventorySlot(context, 17, 0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().isEmpty());
+		context.waitTicks(2);
+
+		context.setScreen(() -> null);
+		context.waitForScreen(null);
+
+		// 3C & 3D & 3E: Self-nesting guard, Space+Click main inv -> pinned panel, left-click even drag-split, double-click collect (PICKUP_ALL),
+		// offhand swap (F), Drop (Q & Ctrl+Q), Auto-Refill false-positive guard on hotbar swap (1), gap-start Shift+Drag, and Feature #6 right-drag pull inside pinned EC.
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			player.getEnderChestInventory().clearContent();
+			player.getInventory().setSelectedSlot(0);
+			player.connection.send(new ClientboundSetHeldSlotPacket(0));
+
+			player.getInventory().setItem(0, new ItemStack(Items.DIRT, 1));
+			player.getInventory().setItem(1, new ItemStack(Items.OAK_PLANKS, 5));
+			player.getInventory().setItem(2, new ItemStack(Items.STONE, 6));
+			player.getInventory().setItem(9, new ItemStack(Items.SHULKER_BOX)); // second Shulker Box (must NOT nest!)
+			player.getInventory().setItem(10, new ItemStack(Items.GOLD_INGOT, 6));
+			player.getInventory().setItem(12, new ItemStack(Items.DIRT, 32)); // Auto-Refill reserve for slot 0 Dirt
+			player.getInventory().setItem(17, new ItemStack(Items.SHULKER_BOX));
+			player.getInventory().setItem(18, new ItemStack(Items.ENDER_CHEST));
+			player.getInventory().setItem(19, new ItemStack(Items.BUNDLE));
+			player.getInventory().setItem(20, new ItemStack(Items.EMERALD, 9));
+
+			player.getEnderChestInventory().setItem(0, new ItemStack(Items.APPLE, 3));
+			player.getEnderChestInventory().setItem(1, new ItemStack(Items.CARROT, 4));
+			player.getEnderChestInventory().setItem(2, new ItemStack(Items.BREAD, 2));
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+		});
+		context.waitFor(client -> client.player != null
+				&& client.player.getInventory().getSelectedSlot() == 0
+				&& client.player.getInventory().getItem(20).is(Items.EMERALD)
+				&& !client.player.getEnderChestInventory().isEmpty());
+
+		context.getInput().pressKey(options -> options.keyInventory);
+		context.waitForScreen(InventoryScreen.class);
+		context.waitTicks(2);
+
+		// Pin Shulker Box at slot 17.
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 17);
+		context.getInput().pressKey(InInventoryContainerUI.pinContainerKey());
+		context.waitTicks(2);
+
+		// 3C: Space + Left-Click on main inventory slot 10 (Gold Ingot): moves main inv items into pinned Shulker,
+		// skipping both Shulker Boxes (slot 9 & slot 17) and leaving hotbar untouched!
+		spaceClickSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 10);
+		context.waitTicks(3);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			assertSlot(player.getInventory().getItem(0), Items.DIRT, 1, "hotbar slot 0 untouched by main inv Space+Click");
+			assertSlot(player.getInventory().getItem(9), Items.SHULKER_BOX, 1, "second Shulker Box rejected from nesting");
+			assertSlot(player.getInventory().getItem(17), Items.SHULKER_BOX, 1, "pinned Shulker Box itself untouched");
+			if (!player.getInventory().getItem(10).isEmpty() || !player.containerMenu.getCarried().isEmpty()) {
+				throw new AssertionError("Expected Gold Ingot moved and cursor empty after main inv Space+Click");
+			}
+		});
+
+		// Direct self-nesting rejection: pick up second Shulker Box (slot 9) and try placing into empty pinned slot 20.
+		clickInventorySlot(context, 9, 0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().is(Items.SHULKER_BOX));
+		hoverTopPinnedSlot(context, 20);
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(2);
+		context.runOnClient(client -> {
+			if (!client.player.containerMenu.getCarried().is(Items.SHULKER_BOX)) {
+				throw new AssertionError("Expected pinned Shulker Box to reject placing another Shulker Box inside it");
+			}
+		});
+		clickInventorySlot(context, 9, 0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().isEmpty());
+		context.waitTicks(2);
+
+		// 3D-1: Left-click even drag-split (9 Emeralds from pinned Shulker -> pick up from its slot, split evenly across slots 10, 11, 12 -> 3, 3, 3).
+		// First find which slot inside pinned Shulker holds the 9 Emeralds (slot 4: Gold=0, Dirt=1, EC=2, Bundle=3, Emerald=4).
+		hoverTopPinnedSlot(context, 4);
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().is(Items.EMERALD));
+		hoverTopPinnedSlot(context, 10);
+		context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		try {
+			context.waitTicks(2);
+			hoverTopPinnedSlot(context, 11);
+			hoverTopPinnedSlot(context, 12);
+		} finally {
+			context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		}
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().isEmpty());
+		context.waitTicks(2);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			List<ItemStack> sItems = player.getInventory().getItem(17).get(DataComponents.CONTAINER).itemCopies().toList();
+			assertSlot(sItems.get(10), Items.EMERALD, 3, "left-drag even split slot 10");
+			assertSlot(sItems.get(11), Items.EMERALD, 3, "left-drag even split slot 11");
+			assertSlot(sItems.get(12), Items.EMERALD, 3, "left-drag even split slot 12");
+		});
+
+		// 3D-2: Double-click collect (PICKUP_ALL) on slot 10 gathers all 9 Emeralds onto cursor, then deposit back in slot 10.
+		hoverTopPinnedSlot(context, 10);
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTick();
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().getCount() == 9);
+		context.waitTicks(2);
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().isEmpty());
+		context.waitTicks(2);
+
+		// 3D-3: Offhand swap (F) on slot 10 moves Emeralds x9 into offhand!
+		hoverTopPinnedSlot(context, 10);
+		context.getInput().pressKey(options -> options.keySwapOffhand);
+		context.waitFor(client -> client.player != null && client.player.getOffhandItem().is(Items.EMERALD));
+		context.waitTicks(2);
+
+		// 3D-4: Drop (Q) drops 1 Gold Ingot from slot 0 (6 -> 5), then Ctrl+Q drops remaining 5 (empty)!
+		hoverTopPinnedSlot(context, 0);
+		context.getInput().pressKey(options -> options.keyDrop);
+		context.waitTicks(3);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			List<ItemStack> sItems = player.getInventory().getItem(17).get(DataComponents.CONTAINER).itemCopies().toList();
+			assertSlot(sItems.get(0), Items.GOLD_INGOT, 5, "Q dropped 1 Gold Ingot from pinned Shulker");
+		});
+		context.getInput().holdKey(InputConstants.KEY_LCONTROL);
+		try {
+			context.waitTick();
+			context.getInput().pressKey(options -> options.keyDrop);
+		} finally {
+			context.getInput().releaseKey(InputConstants.KEY_LCONTROL);
+		}
+		context.waitTicks(3);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			List<ItemStack> sItems = player.getInventory().getItem(17).get(DataComponents.CONTAINER).itemCopies().toList();
+			if (!sItems.get(0).isEmpty()) {
+				throw new AssertionError("Expected Ctrl+Q to drop whole Gold Ingot stack from pinned Shulker, got " + sItems.get(0));
+			}
+			// Clean up dropped item entities nearby so they don't get picked up later.
+			for (var entity : player.level().getEntitiesOfClass(
+					net.minecraft.world.entity.item.ItemEntity.class,
+					player.getBoundingBox().inflate(8.0)
+			)) {
+				entity.discard();
+			}
+		});
+
+		// 3D-5: Auto-Refill false-positive guard: hotbar slot 0 has Dirt x1, pinned Shulker slot 1 has reserve Dirt x32.
+		// Press '1' on empty pinned slot 20 -> moves Dirt x1 into pinned Shulker, hotbar slot 0 stays EMPTY (no Auto-Refill)!
+		hoverTopPinnedSlot(context, 20);
+		context.getInput().pressKey(options -> options.keyHotbarSlots[0]);
+		context.waitTicks(3);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			if (!player.getInventory().getItem(0).isEmpty()) {
+				throw new AssertionError("Expected hotbar SWAP into pinned Shulker NOT to trigger Auto-Refill, got " + player.getInventory().getItem(0));
+			}
+			List<ItemStack> sItems = player.getInventory().getItem(17).get(DataComponents.CONTAINER).itemCopies().toList();
+			assertSlot(sItems.get(20), Items.DIRT, 1, "hotbar Dirt swapped into pinned Shulker slot 20");
+			assertSlot(sItems.get(1), Items.DIRT, 32, "reserve Dirt inside Shulker untouched by Auto-Refill");
+		});
+
+		// 3E-1: Shift+Drag starting on the 2px gap between hotbar slot 1 and slot 2 must NOT pop the pinned panel and sweeps both!
+		double[] gapCoords = context.computeOnClient(client -> {
+			AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) client.gui.screen();
+			dev.nikman.inventorytweaks.workstation.WorkstationStrip.ContainerPos pos =
+					(dev.nikman.inventorytweaks.workstation.WorkstationStrip.ContainerPos) screen;
+			Slot hotbar1 = null;
+			for (Slot s : screen.getMenu().slots) {
+				if (s.container instanceof net.minecraft.world.entity.player.Inventory && s.getContainerSlot() == 1) {
+					hotbar1 = s;
+					break;
+				}
+			}
+			double scale = client.getWindow().getGuiScale();
+			// Slot is 16px wide with 18px spacing -> +17 is the exact 2px gap between slot 1 and slot 2!
+			return new double[]{(pos.inventorytweaks$getLeftPos() + hotbar1.x + 17) * scale, (pos.inventorytweaks$getTopPos() + hotbar1.y + 8) * scale};
+		});
+		context.getInput().setCursorPos(gapCoords[0], gapCoords[1]);
+		context.waitTicks(2);
+		context.getInput().holdKey(InputConstants.KEY_LSHIFT);
+		context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		try {
+			context.waitTicks(2);
+			hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 1);
+			hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 2);
+		} finally {
+			context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
+			context.getInput().releaseKey(InputConstants.KEY_LSHIFT);
+		}
+		context.waitTicks(3);
+		context.runOnClient(client -> {
+			AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) client.gui.screen();
+			if (InInventoryContainerUI.getPinnedCount(screen) != 1) {
+				throw new AssertionError("Expected gap-start Shift+Drag NOT to pop pinned panel, got " + InInventoryContainerUI.getPinnedCount(screen));
+			}
+		});
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			if (!player.getInventory().getItem(1).isEmpty() || !player.getInventory().getItem(2).isEmpty()) {
+				throw new AssertionError("Expected hotbar slots 1 & 2 swept into pinned Shulker after gap-start Shift+Drag");
+			}
+		});
+
+		// 3E-2: Feature #6 right-click drag pulling with cursor Bundle inside pinned Ender Chest!
+		// Pin the Ender Chest sitting at slot 2 inside the pinned Shulker Box, pick up the Bundle from slot 3 first.
+		hoverTopPinnedSlot(context, 3);
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().is(Items.BUNDLE));
+		clickInventorySlot(context, 0, 0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().isEmpty());
+
+		hoverTopPinnedSlot(context, 2);
+		context.getInput().pressKey(InInventoryContainerUI.pinContainerKey());
+		context.waitTicks(2);
+		clickInventorySlot(context, 0, 0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().is(Items.BUNDLE));
+
+		// Right-click drag across pinned Ender Chest slots 0, 1, 2 (Apple, Carrot, Bread) -> sweeps all 3 into held Bundle!
+		hoverTopPinnedSlot(context, 0);
+		context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_RIGHT);
+		try {
+			context.waitTicks(2);
+			hoverTopPinnedSlot(context, 1);
+			hoverTopPinnedSlot(context, 2);
+		} finally {
+			context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_RIGHT);
+		}
+		context.waitTicks(3);
+		clickInventorySlot(context, 0, 0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getCarried().isEmpty());
+		context.waitTicks(2);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			for (int i = 0; i <= 2; i++) {
+				if (!player.getEnderChestInventory().getItem(i).isEmpty()) {
+					throw new AssertionError("Expected pinned Ender Chest slot " + i + " swept into held Bundle, got " + player.getEnderChestInventory().getItem(i));
+				}
+			}
+			BundleContents pulled = player.getInventory().getItem(0).get(DataComponents.BUNDLE_CONTENTS);
+			if (pulled == null || pulled.size() != 3) {
+				throw new AssertionError("Expected Bundle to pull all 3 items via right-click drag in pinned Ender Chest, got " + pulled);
+			}
+		});
+
+		context.setScreen(() -> null);
+		context.waitForScreen(null);
+
+		// 3F. Creative Mode preview-only guard: hovering Shulker Box shows preview, tapping Alt does NOT pin.
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			ItemStack shulker = new ItemStack(Items.SHULKER_BOX);
+			shulker.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List.of(new ItemStack(Items.DIAMOND, 2))));
+			player.getInventory().setItem(0, shulker);
+		});
+		singleplayer.getServer().runCommand("gamemode creative @a");
+		context.waitFor(client -> client.player != null
+				&& client.player.hasInfiniteMaterials()
+				&& client.player.getInventory().getItem(0).is(Items.SHULKER_BOX));
+
+		context.getInput().pressKey(options -> options.keyInventory);
+		context.waitForScreen(CreativeModeInventoryScreen.class);
+		context.waitTicks(2);
+
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 0);
+		context.runOnClient(client -> {
+			AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) client.gui.screen();
+			if (InInventoryContainerUI.getPreviewRect(screen) == null) {
+				throw new AssertionError("Expected Shulker Box floating preview in Creative Mode");
+			}
+		});
+		context.getInput().pressKey(InInventoryContainerUI.pinContainerKey());
+		context.waitTicks(2);
+		context.runOnClient(client -> {
+			AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) client.gui.screen();
+			if (InInventoryContainerUI.getPinnedCount(screen) != 0) {
+				throw new AssertionError("Expected Creative Mode to stay preview-only (0 pinned), got " + InInventoryContainerUI.getPinnedCount(screen));
+			}
+		});
+
+		context.setScreen(() -> null);
+		context.waitForScreen(null);
+		singleplayer.getServer().runCommand("gamemode survival @a");
+		context.waitFor(client -> client.player != null && !client.player.hasInfiniteMaterials());
+		context.runOnClient(client -> {
+			resetConfig();
+			ModConfig.save();
+		});
+	}
+
+	private static void hoverTopPinnedSlot(ClientGameTestContext context, int panelSlotIndex) {
+		double[] coords = context.computeOnClient(client -> {
+			AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) client.gui.screen();
+			Rect rect = InInventoryContainerUI.getTopPinnedRect(screen);
+			if (rect == null) {
+				throw new AssertionError("No pinned container panel open");
+			}
+			double scale = client.getWindow().getGuiScale();
+			double sx = (ContainerPanelLayout.slotScreenX(rect, panelSlotIndex) + 8) * scale;
+			double sy = (ContainerPanelLayout.slotScreenY(rect, panelSlotIndex) + 8) * scale;
+			return new double[]{sx, sy};
+		});
+		context.getInput().setCursorPos(coords[0], coords[1]);
+		context.waitTicks(2);
 	}
 
 	private static void clickInventorySlot(ClientGameTestContext context, int containerSlot, int buttonNum) {
