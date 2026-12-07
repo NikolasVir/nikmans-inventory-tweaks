@@ -16,6 +16,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.inventory.ResultContainer;
@@ -111,7 +112,7 @@ public final class InventorySorter {
 			}
 		}
 
-		int scratchHotbar = findCompatibleHotbarScratch(sortableSlots.getFirst());
+		int scratchHotbar = findCompatibleHotbarScratch(client.player, sortableSlots.getFirst());
 		List<@Nullable SlotEntry> entries = toSlotEntries(sortableSlots);
 		List<Click> clicks = InventorySortPlanner.planClicks(entries, scratchHotbar);
 		for (Click click : clicks) {
@@ -125,12 +126,11 @@ public final class InventorySorter {
 		return true;
 	}
 
-	private static int findCompatibleHotbarScratch(Slot sampleSlot) {
-		Minecraft client = Minecraft.getInstance();
-		if (client.player == null) {
+	public static int findCompatibleHotbarScratch(@Nullable Player player, Slot sampleSlot) {
+		if (player == null) {
 			return -1;
 		}
-		Inventory inventory = client.player.getInventory();
+		Inventory inventory = player.getInventory();
 		for (int i = 0; i < Inventory.SELECTION_SIZE; i++) {
 			if (inventory.getItem(i).isEmpty()) {
 				return i;
@@ -183,7 +183,7 @@ public final class InventorySorter {
 		return slot.getClass() == Slot.class || slot instanceof ShulkerBoxSlot;
 	}
 
-	private static List<@Nullable SlotEntry> toSlotEntries(List<Slot> slots) {
+	public static List<@Nullable SlotEntry> toSlotEntries(List<? extends Slot> slots) {
 		List<ItemStack> mergeRepresentatives = new ArrayList<>();
 		List<@Nullable SlotEntry> entries = new ArrayList<>(slots.size());
 

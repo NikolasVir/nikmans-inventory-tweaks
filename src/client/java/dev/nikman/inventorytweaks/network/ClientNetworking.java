@@ -6,6 +6,7 @@ import dev.nikman.inventorytweaks.workstation.PortableWorkstation;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.PlayerEnderChestContainer;
 import net.minecraft.world.item.ItemStack;
@@ -34,19 +35,13 @@ public final class ClientNetworking {
 	}
 
 	public static void requestOpenWorkstation(PortableWorkstation workstation) {
-		if (isServerModPresent()) {
-			ClientPlayNetworking.send(new ModNetworking.OpenWorkstationPayload(workstation));
-		}
+		sendIfSupported(new ModNetworking.OpenWorkstationPayload(workstation));
 	}
 
 	public static void syncSearchOptions() {
-		if (Minecraft.getInstance() != null && ClientNetworking.canSendSearchOptions()) {
-			ClientPlayNetworking.send(new ModNetworking.SyncSearchOptionsPayload(ModConfig.get().toSearchOptions()));
+		if (Minecraft.getInstance() != null) {
+			sendIfSupported(new ModNetworking.SyncSearchOptionsPayload(ModConfig.get().toSearchOptions()));
 		}
-	}
-
-	private static boolean canSendSearchOptions() {
-		return ClientPlayNetworking.canSend(ModNetworking.SyncSearchOptionsPayload.TYPE);
 	}
 
 	public static void sendPinnedContainerClick(
@@ -56,11 +51,9 @@ public final class ClientNetworking {
 			int buttonNum,
 			ContainerInput containerInput
 	) {
-		if (ClientPlayNetworking.canSend(ModNetworking.PinnedContainerClickPayload.TYPE)) {
-			ClientPlayNetworking.send(new ModNetworking.PinnedContainerClickPayload(
-					containerId, locator, panelSlotIndex, buttonNum, containerInput
-			));
-		}
+		sendIfSupported(new ModNetworking.PinnedContainerClickPayload(
+				containerId, locator, panelSlotIndex, buttonNum, containerInput
+		));
 	}
 
 	public static void sendPinnedContainerQuickCraft(
@@ -69,11 +62,9 @@ public final class ClientNetworking {
 			int quickCraftType,
 			List<Integer> panelSlots
 	) {
-		if (ClientPlayNetworking.canSend(ModNetworking.PinnedContainerQuickCraftPayload.TYPE)) {
-			ClientPlayNetworking.send(new ModNetworking.PinnedContainerQuickCraftPayload(
-					containerId, locator, quickCraftType, panelSlots
-			));
-		}
+		sendIfSupported(new ModNetworking.PinnedContainerQuickCraftPayload(
+				containerId, locator, quickCraftType, panelSlots
+		));
 	}
 
 	public static void sendPinnedBundleSelect(
@@ -82,10 +73,14 @@ public final class ClientNetworking {
 			int panelSlotIndex,
 			int selectedItemIndex
 	) {
-		if (ClientPlayNetworking.canSend(ModNetworking.PinnedBundleSelectPayload.TYPE)) {
-			ClientPlayNetworking.send(new ModNetworking.PinnedBundleSelectPayload(
-					containerId, locator, panelSlotIndex, selectedItemIndex
-			));
+		sendIfSupported(new ModNetworking.PinnedBundleSelectPayload(
+				containerId, locator, panelSlotIndex, selectedItemIndex
+		));
+	}
+
+	private static void sendIfSupported(CustomPacketPayload payload) {
+		if (ClientPlayNetworking.canSend(payload.type())) {
+			ClientPlayNetworking.send(payload);
 		}
 	}
 }

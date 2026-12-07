@@ -131,7 +131,9 @@ public enum PortableWorkstation {
 				return Optional.of(action.apply(player.level(), player.blockPosition()));
 			}
 		};
-		Predicate<Player> stillValid = p -> p.isAlive() && ContainerSearch.containsItem(p, this.item, ContainerSearch.Options.ALL);
+		Predicate<Player> stillValid = p -> p.isAlive()
+				&& (ContainerSearch.containsItem(p, this.item, ContainerSearch.Options.ALL)
+				|| ContainerSearch.containsItemInStack(p.containerMenu.getCarried(), this.item));
 		player.openMenu(new SimpleMenuProvider(
 				(containerId, inventory, p) -> this.menuFactory.create(containerId, inventory, access, stillValid),
 				this.containerTitle

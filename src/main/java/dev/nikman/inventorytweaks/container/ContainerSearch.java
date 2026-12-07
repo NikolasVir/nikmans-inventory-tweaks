@@ -36,17 +36,7 @@ public final class ContainerSearch {
 	private static final Adapter<ItemInstance> ITEM_ADAPTER = new Adapter<>() {
 		@Override
 		public @Nullable Kind kindOf(ItemInstance item) {
-			if (item.is(Items.ENDER_CHEST)) {
-				return Kind.ENDER_CHEST;
-			}
-			Item raw = item.typeHolder().value();
-			if (raw instanceof BlockItem blockItem && blockItem.getBlock() instanceof ShulkerBoxBlock) {
-				return Kind.SHULKER_BOX;
-			}
-			if (raw instanceof BundleItem) {
-				return Kind.BUNDLE;
-			}
-			return null;
+			return ContainerSearch.kindOf(item);
 		}
 
 		@Override
@@ -69,35 +59,44 @@ public final class ContainerSearch {
 			return switch (kind) {
 				case SHULKER_BOX -> {
 					ItemContainerContents contents = item.get(DataComponents.CONTAINER);
-					if (contents == null) {
-						yield List.of();
-					}
-					List<ItemStack> copies = contents.itemCopies().toList();
-					List<IndexedItem<ItemInstance>> result = new ArrayList<>(copies.size());
-					for (int i = 0; i < copies.size(); i++) {
-						ItemStack stack = copies.get(i);
-						if (!stack.isEmpty()) {
-							result.add(new IndexedItem<>(i, stack));
-						}
-					}
-					yield result;
+					yield contents != null ? collectIndexed(contents.itemCopies().toList()) : List.of();
 				}
 				case BUNDLE -> {
 					BundleContents contents = item.get(DataComponents.BUNDLE_CONTENTS);
-					if (contents == null) {
-						yield List.of();
-					}
-					List<ItemStackTemplate> items = contents.items();
-					List<IndexedItem<ItemInstance>> result = new ArrayList<>(items.size());
-					for (int i = 0; i < items.size(); i++) {
-						result.add(new IndexedItem<>(i, items.get(i)));
-					}
-					yield result;
+					yield contents != null ? indexIterable(contents.items()) : List.of();
 				}
 				case ENDER_CHEST -> List.of();
 			};
 		}
 	};
+
+	public static @Nullable Kind kindOf(ItemInstance item) {
+		if (item.is(Items.ENDER_CHEST)) {
+			return Kind.ENDER_CHEST;
+		}
+		Item raw = item.typeHolder().value();
+		if (raw instanceof BlockItem blockItem && blockItem.getBlock() instanceof ShulkerBoxBlock) {
+			return Kind.SHULKER_BOX;
+		}
+		if (raw instanceof BundleItem) {
+			return Kind.BUNDLE;
+		}
+		return null;
+	}
+
+	static List<IndexedItem<ItemStack>> indexedStackChildrenOf(ItemInstance item, Kind kind) {
+		return switch (kind) {
+			case SHULKER_BOX -> {
+				ItemContainerContents contents = item.get(DataComponents.CONTAINER);
+				yield contents != null ? collectIndexedStacks(contents.itemCopies().toList()) : List.of();
+			}
+			case BUNDLE -> {
+				BundleContents contents = item.get(DataComponents.BUNDLE_CONTENTS);
+				yield contents != null ? collectIndexedStacks(contents.itemCopies().toList()) : List.of();
+			}
+			case ENDER_CHEST -> List.of();
+		};
+	}
 
 	private ContainerSearch() {
 	}
@@ -178,24 +177,33 @@ public final class ContainerSearch {
 	}
 
 	public static void search(Player player, Options options, Predicate<ItemInstance> visitor) {
-		List<ItemStack> inv = player.getInventory().getNonEquipmentItems();
-		List<ItemInstance> roots = new ArrayList<>(inv.size() + 1);
-		for (ItemStack stack : inv) {
-			if (!stack.isEmpty()) {
-				roots.add(stack);
-			}
-		}
-		ItemStack offhand = player.getOffhandItem();
-		if (!offhand.isEmpty()) {
-			roots.add(offhand);
-		}
-
-		search(roots, () -> nonEmpty(player.getEnderChestInventory().getItems()), options, ITEM_ADAPTER, visitor);
+		searchPaths(
+				collectIndexedRoots(player),
+				() -> collectIndexed(player.getEnderChestInventory().getItems()),
+				options,
+				ITEM_ADAPTER,
+				(item, path) -> visitor.test(item)
+		);
 	}
 
 	public static boolean containsItem(Player player, Item item, Options options) {
 		boolean[] found = {false};
 		search(player, options, stack -> {
+			if (stack.is(item)) {
+				found[0] = true;
+				return false;
+			}
+			return true;
+		});
+		return found[0];
+	}
+
+	public static boolean containsItemInStack(ItemStack root, Item item) {
+		if (root.isEmpty()) {
+			return false;
+		}
+		boolean[] found = {false};
+		search(List.of(root), List::of, Options.ALL, ITEM_ADAPTER, stack -> {
 			if (stack.is(item)) {
 				found[0] = true;
 				return false;
@@ -483,8 +491,18 @@ public final class ContainerSearch {
 				merged.add(remaining);
 			}
 		}
-		List<ItemStackTemplate> templates = new ArrayList<>(merged.size());
-		for (ItemStack item : merged) {
+		return buildValidatedBundleContents(merged);
+	}
+
+	static @Nullable BundleContents buildValidatedBundleContents(List<ItemStack> items) {
+		List<ItemStackTemplate> templates = new ArrayList<>(items.size());
+		for (ItemStack item : items) {
+			if (item.isEmpty()) {
+				continue;
+			}
+			if (!BundleContents.canItemBeInBundle(item)) {
+				return null;
+			}
 			templates.add(ItemStackTemplate.fromNonEmptyStack(item));
 		}
 		BundleContents contents = templates.isEmpty() ? BundleContents.EMPTY : new BundleContents(templates);
@@ -495,7 +513,7 @@ public final class ContainerSearch {
 		return contents;
 	}
 
-	private static List<Step> appendStep(List<Step> existing, Step next) {
+	static List<Step> appendStep(List<Step> existing, Step next) {
 		List<Step> copy = new ArrayList<>(existing.size() + 1);
 		copy.addAll(existing);
 		copy.add(next);
@@ -539,6 +557,17 @@ public final class ContainerSearch {
 		return roots;
 	}
 
+	static List<IndexedItem<ItemStack>> collectIndexedStacks(List<ItemStack> stacks) {
+		List<IndexedItem<ItemStack>> result = new ArrayList<>(stacks.size());
+		for (int i = 0; i < stacks.size(); i++) {
+			ItemStack stack = stacks.get(i);
+			if (!stack.isEmpty()) {
+				result.add(new IndexedItem<>(i, stack));
+			}
+		}
+		return result;
+	}
+
 	private static List<IndexedItem<ItemInstance>> collectIndexed(List<ItemStack> stacks) {
 		List<IndexedItem<ItemInstance>> result = new ArrayList<>(stacks.size());
 		for (int i = 0; i < stacks.size(); i++) {
@@ -558,16 +587,6 @@ public final class ContainerSearch {
 				result.add(new IndexedItem<>(i, item));
 			}
 			i++;
-		}
-		return result;
-	}
-
-	private static List<ItemInstance> nonEmpty(List<ItemStack> stacks) {
-		List<ItemInstance> result = new ArrayList<>(stacks.size());
-		for (ItemStack stack : stacks) {
-			if (!stack.isEmpty()) {
-				result.add(stack);
-			}
 		}
 		return result;
 	}

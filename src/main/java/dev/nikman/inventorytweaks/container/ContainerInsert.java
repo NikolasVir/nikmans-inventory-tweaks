@@ -12,20 +12,16 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.Container;
+import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.SlotAccess;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.PlayerEnderChestContainer;
 import net.minecraft.world.inventory.Slot;
-import net.minecraft.world.item.BlockItem;
-import net.minecraft.world.item.BundleItem;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.BundleContents;
 import net.minecraft.world.item.component.ItemContainerContents;
-import net.minecraft.world.level.block.ShulkerBoxBlock;
 import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
 import org.apache.commons.lang3.math.Fraction;
 import org.jspecify.annotations.Nullable;
@@ -110,20 +106,15 @@ public final class ContainerInsert {
 		if (stack.isEmpty()) {
 			return null;
 		}
-		if (stack.is(Items.ENDER_CHEST)) {
-			return Kind.ENDER_CHEST;
-		}
-		if (stack.getCount() != 1) {
+		Kind kind = ContainerSearch.kindOf(stack);
+		if (kind == null || (kind != Kind.ENDER_CHEST && stack.getCount() != 1)) {
 			return null;
 		}
-		Item raw = stack.getItem();
-		if (raw instanceof BlockItem blockItem && blockItem.getBlock() instanceof ShulkerBoxBlock) {
-			return Kind.SHULKER_BOX;
-		}
-		if (raw instanceof BundleItem) {
-			return Kind.BUNDLE;
-		}
-		return null;
+		return kind;
+	}
+
+	public static boolean isSameEnderChestPair(ItemStack a, ItemStack b) {
+		return a.is(Items.ENDER_CHEST) && b.is(Items.ENDER_CHEST) && ItemStack.isSameItemSameComponents(a, b);
 	}
 
 	public static boolean canContainerTypeAccept(Kind kind, ItemStack itemToAdd) {
@@ -221,7 +212,7 @@ public final class ContainerInsert {
 				} else {
 					childFromEnderChest = current.fromEnderChest();
 					childEnderChestSlot = current.enderChestSlot();
-					childSteps = appendStep(current.steps(), new Step(current.kind(), childEntry.index()));
+					childSteps = ContainerSearch.appendStep(current.steps(), new Step(current.kind(), childEntry.index()));
 				}
 
 				Fraction childWeightDelta = null;
@@ -262,7 +253,7 @@ public final class ContainerInsert {
 		}
 		Plan plan = evaluate(
 				containerStack,
-				() -> collectIndexed(player.getEnderChestInventory()),
+				() -> ContainerSearch.collectIndexedStacks(player.getEnderChestInventory().getItems()),
 				heldItem,
 				new PlayerItemAdapter(player)
 		);
@@ -290,8 +281,7 @@ public final class ContainerInsert {
 			return false;
 		}
 		// Allow normal vanilla stacking when clicking an Ender Chest onto another Ender Chest.
-		if (clickedKind == Kind.ENDER_CHEST && carriedKind == Kind.ENDER_CHEST
-				&& ItemStack.isSameItemSameComponents(clicked, carried)) {
+		if (isSameEnderChestPair(clicked, carried)) {
 			return false;
 		}
 		if (player.level().isClientSide() && !clientClickGuard.canQuickInsert(player, clickedKind, carriedKind)) {
@@ -348,7 +338,7 @@ public final class ContainerInsert {
 		}
 		Plan plan = evaluate(
 				containerStack,
-				() -> collectIndexed(player.getEnderChestInventory()),
+				() -> ContainerSearch.collectIndexedStacks(player.getEnderChestInventory().getItems()),
 				itemsToInsert,
 				new PlayerItemAdapter(player)
 		);
@@ -456,15 +446,17 @@ public final class ContainerInsert {
 				return 0;
 			}
 			ItemStack childCopy = child.copy();
-			int inserted = applyInsertAlongSteps(childCopy, steps, stepIndex + 1, itemsToInsert, childBudget);
+			ItemStack workingInsert = itemsToInsert.copy();
+			int inserted = applyInsertAlongSteps(childCopy, steps, stepIndex + 1, workingInsert, childBudget);
 			if (inserted <= 0) {
 				return 0;
 			}
 			items.set(step.index(), childCopy);
-			BundleContents updated = buildBundleContentsPreservingOrder(items);
+			BundleContents updated = ContainerSearch.buildValidatedBundleContents(items);
 			if (updated == null) {
 				return 0;
 			}
+			itemsToInsert.shrink(inserted);
 			currentStack.set(DataComponents.BUNDLE_CONTENTS, updated);
 			return inserted;
 		}
@@ -516,37 +508,10 @@ public final class ContainerInsert {
 		if (!itemsToInsert.getItem().canFitInsideContainerItems()) {
 			return 0;
 		}
-		ItemContainerContents contents = shulkerStack.get(DataComponents.CONTAINER);
-		List<ItemStack> slots = copyShulkerSlots(contents);
-		int inserted = 0;
-
-		// Pass 1: merge into existing matching partial stacks.
-		if (itemsToInsert.isStackable()) {
-			for (int i = 0; i < slots.size() && !itemsToInsert.isEmpty(); i++) {
-				ItemStack existing = slots.get(i);
-				if (!existing.isEmpty() && ItemStack.isSameItemSameComponents(existing, itemsToInsert)) {
-					int room = existing.getMaxStackSize() - existing.getCount();
-					if (room > 0) {
-						int take = Math.min(room, itemsToInsert.getCount());
-						existing.grow(take);
-						itemsToInsert.shrink(take);
-						inserted += take;
-					}
-				}
-			}
-		}
-
-		// Pass 2: place into empty slots.
-		for (int i = 0; i < slots.size() && !itemsToInsert.isEmpty(); i++) {
-			if (slots.get(i).isEmpty()) {
-				int take = Math.min(itemsToInsert.getMaxStackSize(), itemsToInsert.getCount());
-				slots.set(i, itemsToInsert.split(take));
-				inserted += take;
-			}
-		}
-
+		SimpleContainer temp = new SimpleContainer(copyShulkerSlots(shulkerStack.get(DataComponents.CONTAINER)).toArray(ItemStack[]::new));
+		int inserted = insertIntoInventoryContainer(temp, itemsToInsert);
 		if (inserted > 0) {
-			shulkerStack.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(slots));
+			shulkerStack.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(temp.items));
 		}
 		return inserted;
 	}
@@ -580,7 +545,7 @@ public final class ContainerInsert {
 		return added;
 	}
 
-	private static List<ItemStack> copyShulkerSlots(@Nullable ItemContainerContents contents) {
+	static List<ItemStack> copyShulkerSlots(@Nullable ItemContainerContents contents) {
 		List<ItemStack> slots = new ArrayList<>(ShulkerBoxBlockEntity.CONTAINER_SIZE);
 		if (contents != null) {
 			slots.addAll(contents.itemCopies().toList());
@@ -589,25 +554,6 @@ public final class ContainerInsert {
 			slots.add(ItemStack.EMPTY);
 		}
 		return slots;
-	}
-
-	private static @Nullable BundleContents buildBundleContentsPreservingOrder(List<ItemStack> items) {
-		List<ItemStackTemplate> templates = new ArrayList<>(items.size());
-		for (ItemStack item : items) {
-			if (item.isEmpty()) {
-				continue;
-			}
-			if (!BundleContents.canItemBeInBundle(item)) {
-				return null;
-			}
-			templates.add(ItemStackTemplate.fromNonEmptyStack(item));
-		}
-		BundleContents contents = templates.isEmpty() ? BundleContents.EMPTY : new BundleContents(templates);
-		var weight = contents.weight();
-		if (weight.isError() || weight.getOrThrow().compareTo(Fraction.ONE) > 0) {
-			return null;
-		}
-		return contents;
 	}
 
 	private static @Nullable Fraction remainingWeightOf(BundleContents contents) {
@@ -681,25 +627,6 @@ public final class ContainerInsert {
 		return a.compareTo(b) <= 0 ? a : b;
 	}
 
-	private static List<Step> appendStep(List<Step> existing, Step next) {
-		List<Step> copy = new ArrayList<>(existing.size() + 1);
-		copy.addAll(existing);
-		copy.add(next);
-		return copy;
-	}
-
-	private static List<IndexedItem<ItemStack>> collectIndexed(Container container) {
-		int size = container.getContainerSize();
-		List<IndexedItem<ItemStack>> result = new ArrayList<>(size);
-		for (int i = 0; i < size; i++) {
-			ItemStack stack = container.getItem(i);
-			if (!stack.isEmpty()) {
-				result.add(new IndexedItem<>(i, stack));
-			}
-		}
-		return result;
-	}
-
 	private static void playInsertSound(Player player) {
 		float pitch = 0.8F + player.level().getRandom().nextFloat() * 0.4F;
 		playForPlayer(player, SoundEvents.BUNDLE_INSERT, 0.8F, pitch);
@@ -735,42 +662,23 @@ public final class ContainerInsert {
 
 		@Override
 		public boolean directlyContainsMatch(ItemStack container, Kind kind, ItemStack itemToAdd) {
-			return switch (kind) {
-				case ENDER_CHEST -> {
-					PlayerEnderChestContainer ec = this.player.getEnderChestInventory();
-					for (int i = 0; i < ec.getContainerSize(); i++) {
-						ItemStack existing = ec.getItem(i);
-						if (!existing.isEmpty() && ItemStack.isSameItemSameComponents(existing, itemToAdd)) {
-							yield true;
-						}
-					}
-					yield false;
-				}
+			List<ItemStack> stacks = switch (kind) {
+				case ENDER_CHEST -> this.player.getEnderChestInventory().getItems();
 				case SHULKER_BOX -> {
-					ItemContainerContents contents = container.get(DataComponents.CONTAINER);
-					if (contents == null) {
-						yield false;
-					}
-					for (ItemStack existing : contents.itemCopies().toList()) {
-						if (!existing.isEmpty() && ItemStack.isSameItemSameComponents(existing, itemToAdd)) {
-							yield true;
-						}
-					}
-					yield false;
+					ItemContainerContents c = container.get(DataComponents.CONTAINER);
+					yield c != null ? c.itemCopies().toList() : List.of();
 				}
 				case BUNDLE -> {
-					BundleContents contents = container.get(DataComponents.BUNDLE_CONTENTS);
-					if (contents == null) {
-						yield false;
-					}
-					for (ItemStack existing : contents.itemCopies().toList()) {
-						if (!existing.isEmpty() && ItemStack.isSameItemSameComponents(existing, itemToAdd)) {
-							yield true;
-						}
-					}
-					yield false;
+					BundleContents c = container.get(DataComponents.BUNDLE_CONTENTS);
+					yield c != null ? c.itemCopies().toList() : List.of();
 				}
 			};
+			for (ItemStack existing : stacks) {
+				if (!existing.isEmpty() && ItemStack.isSameItemSameComponents(existing, itemToAdd)) {
+					return true;
+				}
+			}
+			return false;
 		}
 
 		@Override
@@ -779,8 +687,15 @@ public final class ContainerInsert {
 				return 0;
 			}
 			return switch (kind) {
-				case ENDER_CHEST -> computeContainerCapacity(this.player.getEnderChestInventory(), itemToAdd);
-				case SHULKER_BOX -> computeShulkerCapacity(container.get(DataComponents.CONTAINER), itemToAdd);
+				case ENDER_CHEST -> {
+					PlayerEnderChestContainer ec = this.player.getEnderChestInventory();
+					yield computeSlotListCapacity(ec.getItems(), ec.getContainerSize(), Math.min(itemToAdd.getMaxStackSize(), ec.getMaxStackSize(itemToAdd)), itemToAdd);
+				}
+				case SHULKER_BOX -> {
+					ItemContainerContents contents = container.get(DataComponents.CONTAINER);
+					List<ItemStack> copies = contents != null ? contents.itemCopies().toList() : List.of();
+					yield computeSlotListCapacity(copies, ShulkerBoxBlockEntity.CONTAINER_SIZE, itemToAdd.getMaxStackSize(), itemToAdd);
+				}
 				case BUNDLE -> {
 					Fraction budget = maxBundleWeightDelta != null
 							? maxBundleWeightDelta
@@ -800,75 +715,20 @@ public final class ContainerInsert {
 
 		@Override
 		public List<IndexedItem<ItemStack>> indexedChildrenOf(ItemStack container, Kind kind) {
-			return switch (kind) {
-				case SHULKER_BOX -> {
-					ItemContainerContents contents = container.get(DataComponents.CONTAINER);
-					if (contents == null) {
-						yield List.of();
-					}
-					List<ItemStack> copies = contents.itemCopies().toList();
-					List<IndexedItem<ItemStack>> result = new ArrayList<>(copies.size());
-					for (int i = 0; i < copies.size(); i++) {
-						ItemStack stack = copies.get(i);
-						if (!stack.isEmpty()) {
-							result.add(new IndexedItem<>(i, stack));
-						}
-					}
-					yield result;
-				}
-				case BUNDLE -> {
-					BundleContents contents = container.get(DataComponents.BUNDLE_CONTENTS);
-					if (contents == null) {
-						yield List.of();
-					}
-					List<ItemStack> copies = contents.itemCopies().toList();
-					List<IndexedItem<ItemStack>> result = new ArrayList<>(copies.size());
-					for (int i = 0; i < copies.size(); i++) {
-						ItemStack stack = copies.get(i);
-						if (!stack.isEmpty()) {
-							result.add(new IndexedItem<>(i, stack));
-						}
-					}
-					yield result;
-				}
-				case ENDER_CHEST -> List.of();
-			};
+			return ContainerSearch.indexedStackChildrenOf(container, kind);
 		}
 
-		private static int computeContainerCapacity(Container container, ItemStack itemToAdd) {
+		private static int computeSlotListCapacity(List<ItemStack> slots, int totalSlots, int stackLimit, ItemStack itemToAdd) {
 			int total = 0;
-			int size = container.getContainerSize();
-			int itemMax = itemToAdd.getMaxStackSize();
-			for (int i = 0; i < size; i++) {
-				ItemStack existing = container.getItem(i);
-				int limit = Math.min(itemMax, container.getMaxStackSize(itemToAdd));
+			for (ItemStack existing : slots) {
 				if (existing.isEmpty()) {
-					total += limit;
+					total += stackLimit;
 				} else if (itemToAdd.isStackable() && ItemStack.isSameItemSameComponents(existing, itemToAdd)) {
-					total += Math.max(0, limit - existing.getCount());
+					total += Math.max(0, stackLimit - existing.getCount());
 				}
 			}
-			return total;
-		}
-
-		private static int computeShulkerCapacity(@Nullable ItemContainerContents contents, ItemStack itemToAdd) {
-			int total = 0;
-			int itemMax = itemToAdd.getMaxStackSize();
-			int populatedSlots = 0;
-			if (contents != null) {
-				List<ItemStack> copies = contents.itemCopies().toList();
-				populatedSlots = copies.size();
-				for (ItemStack existing : copies) {
-					if (existing.isEmpty()) {
-						total += itemMax;
-					} else if (itemToAdd.isStackable() && ItemStack.isSameItemSameComponents(existing, itemToAdd)) {
-						total += Math.max(0, itemMax - existing.getCount());
-					}
-				}
-			}
-			int remainingEmptySlots = Math.max(0, ShulkerBoxBlockEntity.CONTAINER_SIZE - populatedSlots);
-			total += remainingEmptySlots * itemMax;
-			return total;
+			int remainingEmptySlots = Math.max(0, totalSlots - slots.size());
+			return total + remainingEmptySlots * stackLimit;
 		}
 	}
 }

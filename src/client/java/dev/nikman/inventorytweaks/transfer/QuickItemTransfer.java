@@ -17,6 +17,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.ScrollWheelHandler;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.util.Util;
 import net.minecraft.world.entity.player.Inventory;
@@ -143,16 +144,12 @@ public final class QuickItemTransfer {
 	private static boolean onAllowMouseClick(
 			AbstractContainerScreen<?> screen,
 			ScreenSession session,
-			net.minecraft.client.input.MouseButtonEvent event
+			MouseButtonEvent event
 	) {
 		ScreenAccess access = (ScreenAccess) screen;
 		Slot clicked = access.inventorytweaks$getSlotAt(event.x(), event.y());
 
-		boolean mouseTransferAll = transferAllKey != null && transferAllKey.matchesMouse(event);
-		boolean modifierTransferAll = !screen.isInputCaptured()
-				&& event.button() == InputConstants.MOUSE_BUTTON_LEFT
-				&& isTransferAllModifierDown();
-		if ((mouseTransferAll || modifierTransferAll)
+		if (isTransferAllClick(screen, event)
 				&& screen.getMenu().getCarried().isEmpty()
 				&& clicked != null
 				&& clicked.hasItem()
@@ -197,11 +194,7 @@ public final class QuickItemTransfer {
 		ItemStack movedCopy = clicked.getItem().copy();
 		session.startShiftDrag(clickedSourceSide);
 		session.shiftDragVisitedSlots.add(clicked.index);
-		if (screen.getMenu() instanceof InventoryMenu) {
-			access.inventorytweaks$clickSlot(clicked, 0, ContainerInput.QUICK_MOVE);
-		} else {
-			moveWholeStack(screen, clicked, clickedSourceSide, true, null);
-		}
+		quickMoveOrTransferStack(screen, clicked, clickedSourceSide);
 		session.recordShiftClick(clicked.index, now, movedCopy, clickedSourceSide);
 		return false;
 	}
@@ -209,7 +202,7 @@ public final class QuickItemTransfer {
 	private static boolean onAllowMouseDrag(
 			AbstractContainerScreen<?> screen,
 			ScreenSession session,
-			net.minecraft.client.input.MouseButtonEvent event
+			MouseButtonEvent event
 	) {
 		Minecraft client = Minecraft.getInstance();
 		if (event.button() != InputConstants.MOUSE_BUTTON_LEFT
@@ -243,13 +236,17 @@ public final class QuickItemTransfer {
 			if (session.shiftDragFromPlayer == null) {
 				session.shiftDragFromPlayer = slotIsPrimary;
 			}
-			if (screen.getMenu() instanceof InventoryMenu) {
-				access.inventorytweaks$clickSlot(hovered, 0, ContainerInput.QUICK_MOVE);
-			} else {
-				moveWholeStack(screen, hovered, slotIsPrimary, true, null);
-			}
+			quickMoveOrTransferStack(screen, hovered, slotIsPrimary);
 		}
 		return false;
+	}
+
+	private static void quickMoveOrTransferStack(AbstractContainerScreen<?> screen, Slot slot, boolean fromPrimary) {
+		if (screen.getMenu() instanceof InventoryMenu) {
+			((ScreenAccess) screen).inventorytweaks$clickSlot(slot, 0, ContainerInput.QUICK_MOVE);
+		} else {
+			moveWholeStack(screen, slot, fromPrimary, true, null);
+		}
 	}
 
 	/**
@@ -269,44 +266,39 @@ public final class QuickItemTransfer {
 			return false;
 		}
 
+		List<Slot> sourceSlots;
+		boolean toContainer;
+		boolean includeHotbarTargets;
 		if (menu instanceof InventoryMenu) {
 			boolean fromHotbar = isHotbarSlot(clicked);
-			List<Slot> sourceSlots = collectInventorySectionSlots(menu, fromHotbar);
-			for (Slot source : sourceSlots) {
-				if (!menu.getCarried().isEmpty()) {
-					break;
-				}
-				if (source.hasItem() && isValidSourceSlot(source, player)) {
-					moveWholeStack(screen, source, fromHotbar, true, null);
-				}
-			}
-			return true;
+			sourceSlots = collectInventorySectionSlots(menu, fromHotbar);
+			toContainer = fromHotbar;
+			includeHotbarTargets = true;
+		} else {
+			boolean fromPlayer = isPlayerSlot(clicked);
+			boolean fromHotbar = fromPlayer && isHotbarSlot(clicked);
+			sourceSlots = fromHotbar ? collectInventorySectionSlots(menu, true) : collectSideSlots(menu, fromPlayer, false);
+			toContainer = fromPlayer;
+			includeHotbarTargets = false;
 		}
 
-		boolean fromPlayer = isPlayerSlot(clicked);
-		if (fromPlayer && isHotbarSlot(clicked)) {
-			List<Slot> hotbarSlots = collectInventorySectionSlots(menu, true);
-			for (Slot source : hotbarSlots) {
-				if (!menu.getCarried().isEmpty()) {
-					break;
-				}
-				if (source.hasItem() && isValidSourceSlot(source, player)) {
-					moveWholeStack(screen, source, true, false, null);
-				}
-			}
-			return true;
-		}
-
-		List<Slot> sourceSlots = collectSideSlots(menu, fromPlayer, false);
 		for (Slot source : sourceSlots) {
 			if (!menu.getCarried().isEmpty()) {
 				break;
 			}
 			if (source.hasItem() && isValidSourceSlot(source, player)) {
-				moveWholeStack(screen, source, fromPlayer, false, null);
+				moveWholeStack(screen, source, toContainer, includeHotbarTargets, null);
 			}
 		}
 		return true;
+	}
+
+	public static boolean isTransferAllClick(AbstractContainerScreen<?> screen, MouseButtonEvent event) {
+		boolean mouseTransferAll = transferAllKey != null && transferAllKey.matchesMouse(event);
+		boolean modifierTransferAll = !screen.isInputCaptured()
+				&& event.button() == InputConstants.MOUSE_BUTTON_LEFT
+				&& isTransferAllModifierDown();
+		return mouseTransferAll || modifierTransferAll;
 	}
 
 	private static boolean isTransferAllModifierDown() {

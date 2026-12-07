@@ -186,53 +186,36 @@ public final class ModNetworking {
 		PayloadTypeRegistry.serverboundPlay().register(PinnedContainerQuickCraftPayload.TYPE, PinnedContainerQuickCraftPayload.STREAM_CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(PinnedBundleSelectPayload.TYPE, PinnedBundleSelectPayload.STREAM_CODEC);
 
-		ServerPlayNetworking.registerGlobalReceiver(PinnedBundleSelectPayload.TYPE, (payload, context) -> {
-			ServerPlayer player = context.player();
-			if (player.isSpectator() || !player.isAlive() || player.containerMenu.containerId != payload.containerId()) {
-				return;
-			}
-			ContainerPanelProtocol.selectBundleItem(
-					player,
-					player.containerMenu,
-					payload.locator(),
-					payload.panelSlotIndex(),
-					payload.selectedItemIndex()
-			);
-			player.containerMenu.broadcastChanges();
-		});
+		ServerPlayNetworking.registerGlobalReceiver(PinnedBundleSelectPayload.TYPE, (payload, context) ->
+				handlePinnedPacket(context.player(), payload.containerId(), false, () ->
+						ContainerPanelProtocol.selectBundleItem(
+								context.player(),
+								context.player().containerMenu,
+								payload.locator(),
+								payload.panelSlotIndex(),
+								payload.selectedItemIndex()
+						)));
 
-		ServerPlayNetworking.registerGlobalReceiver(PinnedContainerClickPayload.TYPE, (payload, context) -> {
-			ServerPlayer player = context.player();
-			if (player.isSpectator() || !player.isAlive() || player.containerMenu.containerId != payload.containerId()) {
-				return;
-			}
-			ContainerPanelProtocol.applyClick(
-					player,
-					player.containerMenu,
-					payload.locator(),
-					payload.panelSlotIndex(),
-					payload.buttonNum(),
-					payload.containerInput()
-			);
-			player.containerMenu.broadcastChanges();
-			AutoRefill.syncSnapshot(player);
-		});
+		ServerPlayNetworking.registerGlobalReceiver(PinnedContainerClickPayload.TYPE, (payload, context) ->
+				handlePinnedPacket(context.player(), payload.containerId(), true, () ->
+						ContainerPanelProtocol.applyClick(
+								context.player(),
+								context.player().containerMenu,
+								payload.locator(),
+								payload.panelSlotIndex(),
+								payload.buttonNum(),
+								payload.containerInput()
+						)));
 
-		ServerPlayNetworking.registerGlobalReceiver(PinnedContainerQuickCraftPayload.TYPE, (payload, context) -> {
-			ServerPlayer player = context.player();
-			if (player.isSpectator() || !player.isAlive() || player.containerMenu.containerId != payload.containerId()) {
-				return;
-			}
-			ContainerPanelProtocol.applyQuickCraft(
-					player,
-					player.containerMenu,
-					payload.locator(),
-					payload.quickCraftType(),
-					payload.panelSlots()
-			);
-			player.containerMenu.broadcastChanges();
-			AutoRefill.syncSnapshot(player);
-		});
+		ServerPlayNetworking.registerGlobalReceiver(PinnedContainerQuickCraftPayload.TYPE, (payload, context) ->
+				handlePinnedPacket(context.player(), payload.containerId(), true, () ->
+						ContainerPanelProtocol.applyQuickCraft(
+								context.player(),
+								context.player().containerMenu,
+								payload.locator(),
+								payload.quickCraftType(),
+								payload.panelSlots()
+						)));
 
 		ServerPlayNetworking.registerGlobalReceiver(SyncSearchOptionsPayload.TYPE, (payload, context) ->
 				PLAYER_SEARCH_OPTIONS.put(context.player().getUUID(), payload.options()));
@@ -269,6 +252,17 @@ public final class ModNetworking {
 				}
 			}
 		});
+	}
+
+	private static void handlePinnedPacket(ServerPlayer player, int containerId, boolean syncRefill, Runnable action) {
+		if (player.isSpectator() || !player.isAlive() || player.containerMenu.containerId != containerId) {
+			return;
+		}
+		action.run();
+		player.containerMenu.broadcastChanges();
+		if (syncRefill) {
+			AutoRefill.syncSnapshot(player);
+		}
 	}
 
 	private static void markEnderChestDirty(ServerPlayer player) {
