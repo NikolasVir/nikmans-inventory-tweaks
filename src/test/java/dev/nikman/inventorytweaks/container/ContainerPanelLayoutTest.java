@@ -81,4 +81,30 @@ class ContainerPanelLayoutTest {
 		assertFalse(ContainerPanelLayout.isDarkColor(white));
 		assertTrue(ContainerPanelLayout.isDarkColor(black));
 	}
+
+	@Test
+	void previewClampsWithinTinyScreenBoundsWhenNoCandidateFits() {
+		int screenW = 190;
+		int screenH = 90;
+		Rect preview = ContainerPanelLayout.placePreview(90, 45, 98, 53, screenW, screenH, List.of());
+
+		assertTrue(preview.x() >= 4 && preview.x() + preview.width() <= screenW - 4);
+		assertTrue(preview.y() >= 4 && preview.y() + preview.height() <= screenH - 4);
+	}
+
+	@Test
+	void previewFallsBackToNonHoveredCandidateWhenAllSidesOverlapPinned() {
+		int screenW = 480;
+		int screenH = 270;
+		int slotX = 200;
+		int slotY = 140;
+		Rect hoveredSlot = new Rect(slotX - 1, slotY - 1, 18, 18);
+		Rect bigBlocker = new Rect(0, 0, screenW, screenH);
+
+		Rect preview = ContainerPanelLayout.placePreview(slotX, slotY, slotX + 8, slotY + 8, screenW, screenH, List.of(bigBlocker));
+
+		assertFalse(preview.intersects(hoveredSlot));
+		assertTrue(preview.x() >= 4 && preview.x() + preview.width() <= screenW - 4);
+		assertTrue(preview.y() >= 4 && preview.y() + preview.height() <= screenH - 4);
+	}
 }
