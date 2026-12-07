@@ -8,6 +8,7 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.util.Prediction;
 import net.minecraft.world.Container;
+import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.SlotAccess;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -21,7 +22,6 @@ import net.minecraft.world.item.BundleItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemContainerContents;
-import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -68,10 +68,10 @@ public final class ContainerPanelProtocol {
 	}
 
 	/**
-	 * Resolves a {@link ContainerLocator} to a live 27-slot {@link VirtualPanelContainer}, or {@code null}
+	 * Resolves a {@link ContainerLocator} to a live 27-slot {@link Container}, or {@code null}
 	 * if the backing container is missing, invalid, or inaccessible.
 	 */
-	public static @Nullable VirtualPanelContainer resolve(
+	public static @Nullable Container resolve(
 			Player player,
 			AbstractContainerMenu menu,
 			ContainerLocator locator,
@@ -99,12 +99,7 @@ public final class ContainerPanelProtocol {
 					menu.slotsChanged(backingSlot.container);
 				});
 			}
-			case ENDER_CHEST -> {
-				if (!hasAccessibleEnderChest(player, menu)) {
-					yield null;
-				}
-				yield new EnderChestPanelContainer(player.getEnderChestInventory());
-			}
+			case ENDER_CHEST -> hasAccessibleEnderChest(player, menu) ? player.getEnderChestInventory() : null;
 			case ENDER_CHEST_SHULKER -> {
 				int ecIdx = locator.slotIndex();
 				PlayerEnderChestContainer ec = player.getEnderChestInventory();
@@ -136,42 +131,9 @@ public final class ContainerPanelProtocol {
 				return true;
 			}
 			Kind kind = ContainerInsert.containerKindForInsert(stack);
-			if (kind == Kind.SHULKER_BOX || kind == Kind.BUNDLE) {
-				boolean[] found = {false};
-				ContainerSearch.search(
-						List.of(stack),
-						List::of,
-						Options.ALL,
-						new ContainerSearch.Adapter<>() {
-							@Override
-							public @Nullable Kind kindOf(ItemStack item) {
-								return ContainerInsert.containerKindForInsert(item);
-							}
-
-							@Override
-							public Iterable<? extends ItemStack> childrenOf(ItemStack item, Kind k) {
-								if (k == Kind.SHULKER_BOX) {
-									ItemContainerContents c = item.get(DataComponents.CONTAINER);
-									return c != null ? c.itemCopies().toList() : List.of();
-								}
-								if (k == Kind.BUNDLE) {
-									var c = item.get(DataComponents.BUNDLE_CONTENTS);
-									return c != null ? c.itemCopies().toList() : List.of();
-								}
-								return List.of();
-							}
-						},
-						item -> {
-							if (item.is(Items.ENDER_CHEST)) {
-								found[0] = true;
-								return false;
-							}
-							return true;
-						}
-				);
-				if (found[0]) {
-					return true;
-				}
+			if ((kind == Kind.SHULKER_BOX || kind == Kind.BUNDLE)
+					&& ContainerSearch.containsItemInStack(stack, Items.ENDER_CHEST)) {
+				return true;
 			}
 		}
 		return false;
@@ -193,7 +155,7 @@ public final class ContainerPanelProtocol {
 		if (panelSlotIndex < 0 || panelSlotIndex >= ContainerPanelLayout.SLOT_COUNT) {
 			return false;
 		}
-		VirtualPanelContainer container = resolve(player, menu, locator, true);
+		Container container = resolve(player, menu, locator, true);
 		if (container == null) {
 			return false;
 		}
@@ -214,7 +176,7 @@ public final class ContainerPanelProtocol {
 			}
 		}
 
-		container.flush();
+		container.setChanged();
 		return true;
 	}
 
@@ -234,7 +196,7 @@ public final class ContainerPanelProtocol {
 		if (quickCraftType == 2 && !player.hasInfiniteMaterials()) {
 			return false;
 		}
-		VirtualPanelContainer container = resolve(player, menu, locator, true);
+		Container container = resolve(player, menu, locator, true);
 		if (container == null) {
 			return false;
 		}
@@ -265,7 +227,7 @@ public final class ContainerPanelProtocol {
 
 		if (validSlots.size() == 1) {
 			handlePickup(player, menu, validSlots.getFirst(), quickCraftType == 1 ? 1 : 0);
-			container.flush();
+			container.setChanged();
 			return true;
 		}
 
@@ -285,7 +247,7 @@ public final class ContainerPanelProtocol {
 		}
 		source.setCount(remaining);
 		menu.setCarried(source.isEmpty() ? ItemStack.EMPTY : source);
-		container.flush();
+		container.setChanged();
 		return true;
 	}
 
@@ -302,7 +264,7 @@ public final class ContainerPanelProtocol {
 		if (panelSlotIndex < 0 || panelSlotIndex >= ContainerPanelLayout.SLOT_COUNT) {
 			return false;
 		}
-		VirtualPanelContainer container = resolve(player, menu, locator, true);
+		Container container = resolve(player, menu, locator, true);
 		if (container == null) {
 			return false;
 		}
@@ -316,12 +278,12 @@ public final class ContainerPanelProtocol {
 		}
 		BundleItem.toggleSelectedItem(bundle, selectedItemIndex);
 		container.setItem(panelSlotIndex, bundle);
-		container.flush();
+		container.setChanged();
 		return true;
 	}
 
 	public static List<VirtualPanelSlot> createPanelSlots(
-			VirtualPanelContainer container,
+			Container container,
 			ContainerLocator locator,
 			boolean isShulker
 	) {
@@ -402,37 +364,43 @@ public final class ContainerPanelProtocol {
 
 		// Pass 1: merge into existing matching partial stacks in player inventory (hotbar 8..0, then main 35..9, matching vanilla ChestMenu).
 		if (stack.isStackable()) {
-			for (int i = Inventory.INVENTORY_SIZE - 1; i >= 0 && !stack.isEmpty(); i--) {
-				ItemStack existing = inv.getItem(i);
-				if (!existing.isEmpty() && ItemStack.isSameItemSameComponents(existing, stack)) {
-					int room = existing.getMaxStackSize() - existing.getCount();
-					if (room > 0) {
-						int take = Math.min(room, stack.getCount());
-						existing.grow(take);
-						stack.shrink(take);
-					}
-				}
-			}
+			mergeIntoInventoryRange(inv, stack, Inventory.SELECTION_SIZE - 1, 0);
+			mergeIntoInventoryRange(inv, stack, Inventory.INVENTORY_SIZE - 1, Inventory.SELECTION_SIZE);
 		}
 
 		// Pass 2: place into empty slots (hotbar 8..0, then main 35..9, matching vanilla reverse moveItemStackTo).
-		for (int i = Inventory.SELECTION_SIZE - 1; i >= 0 && !stack.isEmpty(); i--) {
-			if (inv.getItem(i).isEmpty()) {
-				inv.setItem(i, stack.copy());
-				stack.setCount(0);
-			}
-		}
-		for (int i = Inventory.INVENTORY_SIZE - 1; i >= Inventory.SELECTION_SIZE && !stack.isEmpty(); i--) {
-			if (inv.getItem(i).isEmpty()) {
-				inv.setItem(i, stack.copy());
-				stack.setCount(0);
-			}
-		}
+		placeIntoEmptyInventoryRange(inv, stack, Inventory.SELECTION_SIZE - 1, 0);
+		placeIntoEmptyInventoryRange(inv, stack, Inventory.INVENTORY_SIZE - 1, Inventory.SELECTION_SIZE);
 
 		if (stack.isEmpty()) {
 			slot.setByPlayer(ItemStack.EMPTY);
+			inv.setChanged();
 		} else if (stack.getCount() != originalCount) {
 			slot.setChanged();
+			inv.setChanged();
+		}
+	}
+
+	private static void mergeIntoInventoryRange(Inventory inv, ItemStack stack, int startInclusive, int endInclusive) {
+		for (int i = startInclusive; i >= endInclusive && !stack.isEmpty(); i--) {
+			ItemStack existing = inv.getItem(i);
+			if (!existing.isEmpty() && ItemStack.isSameItemSameComponents(existing, stack)) {
+				int room = existing.getMaxStackSize() - existing.getCount();
+				if (room > 0) {
+					int take = Math.min(room, stack.getCount());
+					existing.grow(take);
+					stack.shrink(take);
+				}
+			}
+		}
+	}
+
+	private static void placeIntoEmptyInventoryRange(Inventory inv, ItemStack stack, int startInclusive, int endInclusive) {
+		for (int i = startInclusive; i >= endInclusive && !stack.isEmpty(); i--) {
+			if (inv.getItem(i).isEmpty()) {
+				inv.setItem(i, stack.copy());
+				stack.setCount(0);
+			}
 		}
 	}
 
@@ -545,7 +513,7 @@ public final class ContainerPanelProtocol {
 		private final boolean isShulker;
 
 		public VirtualPanelSlot(
-				VirtualPanelContainer container,
+				Container container,
 				ContainerLocator locator,
 				int panelSlotIndex,
 				int x,
@@ -572,164 +540,21 @@ public final class ContainerPanelProtocol {
 		}
 	}
 
-	public interface VirtualPanelContainer extends Container {
-		void flush();
-	}
-
-	private static final class EnderChestPanelContainer implements VirtualPanelContainer {
-		private final PlayerEnderChestContainer delegate;
-
-		EnderChestPanelContainer(PlayerEnderChestContainer delegate) {
-			this.delegate = delegate;
-		}
-
-		@Override
-		public void flush() {
-			this.delegate.setChanged();
-		}
-
-		@Override
-		public int getContainerSize() {
-			return this.delegate.getContainerSize();
-		}
-
-		@Override
-		public boolean isEmpty() {
-			return this.delegate.isEmpty();
-		}
-
-		@Override
-		public ItemStack getItem(int slot) {
-			return this.delegate.getItem(slot);
-		}
-
-		@Override
-		public ItemStack removeItem(int slot, int count) {
-			return this.delegate.removeItem(slot, count);
-		}
-
-		@Override
-		public ItemStack removeItemNoUpdate(int slot) {
-			return this.delegate.removeItemNoUpdate(slot);
-		}
-
-		@Override
-		public void setItem(int slot, ItemStack stack) {
-			this.delegate.setItem(slot, stack);
-		}
-
-		@Override
-		public void setChanged() {
-			this.delegate.setChanged();
-		}
-
-		@Override
-		public boolean stillValid(Player player) {
-			return true;
-		}
-
-		@Override
-		public void clearContent() {
-			this.delegate.clearContent();
-		}
-	}
-
-	private static final class ShulkerPanelContainer implements VirtualPanelContainer {
+	private static final class ShulkerPanelContainer extends SimpleContainer {
 		private final ItemStack backingStack;
 		private final Runnable onFlush;
-		private final List<ItemStack> items;
 
 		ShulkerPanelContainer(ItemStack backingStack, Runnable onFlush) {
+			super(ContainerInsert.copyShulkerSlots(backingStack.get(DataComponents.CONTAINER)).toArray(ItemStack[]::new));
 			this.backingStack = backingStack;
 			this.onFlush = onFlush;
-			this.items = new ArrayList<>(ShulkerBoxBlockEntity.CONTAINER_SIZE);
-			ItemContainerContents contents = backingStack.get(DataComponents.CONTAINER);
-			if (contents != null) {
-				this.items.addAll(contents.itemCopies().toList());
-			}
-			while (this.items.size() < ShulkerBoxBlockEntity.CONTAINER_SIZE) {
-				this.items.add(ItemStack.EMPTY);
-			}
-		}
-
-		@Override
-		public void flush() {
-			this.backingStack.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(this.items));
-			this.onFlush.run();
-		}
-
-		@Override
-		public int getContainerSize() {
-			return this.items.size();
-		}
-
-		@Override
-		public boolean isEmpty() {
-			for (ItemStack item : this.items) {
-				if (!item.isEmpty()) {
-					return false;
-				}
-			}
-			return true;
-		}
-
-		@Override
-		public ItemStack getItem(int slot) {
-			return slot >= 0 && slot < this.items.size() ? this.items.get(slot) : ItemStack.EMPTY;
-		}
-
-		@Override
-		public ItemStack removeItem(int slot, int count) {
-			if (slot < 0 || slot >= this.items.size() || count <= 0) {
-				return ItemStack.EMPTY;
-			}
-			ItemStack existing = this.items.get(slot);
-			if (existing.isEmpty()) {
-				return ItemStack.EMPTY;
-			}
-			ItemStack taken = existing.split(count);
-			if (existing.isEmpty()) {
-				this.items.set(slot, ItemStack.EMPTY);
-			}
-			this.setChanged();
-			return taken;
-		}
-
-		@Override
-		public ItemStack removeItemNoUpdate(int slot) {
-			if (slot < 0 || slot >= this.items.size()) {
-				return ItemStack.EMPTY;
-			}
-			ItemStack existing = this.items.get(slot);
-			this.items.set(slot, ItemStack.EMPTY);
-			return existing;
-		}
-
-		@Override
-		public void setItem(int slot, ItemStack stack) {
-			if (slot < 0 || slot >= this.items.size()) {
-				return;
-			}
-			this.items.set(slot, stack);
-			this.setChanged();
 		}
 
 		@Override
 		public void setChanged() {
 			this.backingStack.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(this.items));
-		}
-
-		@Override
-		public boolean stillValid(Player player) {
-			return true;
-		}
-
-		@Override
-		public void clearContent() {
-			for (int i = 0; i < this.items.size(); i++) {
-				this.items.set(i, ItemStack.EMPTY);
-			}
-			this.setChanged();
+			this.onFlush.run();
+			super.setChanged();
 		}
 	}
 }

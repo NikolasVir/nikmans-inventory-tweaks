@@ -16,7 +16,6 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import org.jspecify.annotations.Nullable;
 
 import java.util.HashSet;
@@ -36,7 +35,7 @@ public final class ContainerIndicatorOverlay {
 	private ContainerIndicatorOverlay() {
 	}
 
-	private enum DragMode {
+	enum DragMode {
 		NONE,
 		PULL_INTO_CARRIED_CONTAINER,
 		PUSH_CARRIED_INTO_CONTAINERS
@@ -221,6 +220,14 @@ public final class ContainerIndicatorOverlay {
 		if (isBlockedForScreen(screen, hoveredKind, carriedKind, hoveredStack, carried)) {
 			return false;
 		}
+		return canPullIntoContainer(carriedKind, carried, hoveredStack);
+	}
+
+	static boolean canPullIntoContainer(Kind carriedKind, ItemStack carried, ItemStack hoveredStack) {
+		if (ContainerInsert.isSameEnderChestPair(hoveredStack, carried)) {
+			return false;
+		}
+		Kind hoveredKind = ContainerInsert.containerKindForInsert(hoveredStack);
 		// Never accidentally dump the cursor container into another container mid-sweep (e.g. sliding Shulker over Ender Chest).
 		if (hoveredKind != null && ContainerInsert.canContainerTypeAccept(hoveredKind, carried)) {
 			return false;
@@ -235,8 +242,7 @@ public final class ContainerIndicatorOverlay {
 			ItemStack clickedStack,
 			ItemStack carriedStack
 	) {
-		if (clickedKind == Kind.ENDER_CHEST && carriedKind == Kind.ENDER_CHEST
-				&& ItemStack.isSameItemSameComponents(clickedStack, carriedStack)) {
+		if (ContainerInsert.isSameEnderChestPair(clickedStack, carriedStack)) {
 			return true;
 		}
 		return screen instanceof CreativeModeInventoryScreen
@@ -252,13 +258,22 @@ public final class ContainerIndicatorOverlay {
 		if (indicator == null) {
 			return;
 		}
+		drawIndicatorSquare(graphics, slot.x, slot.y, indicator);
+	}
+
+	public static void drawIndicatorSquare(
+			GuiGraphicsExtractor graphics,
+			int slotX,
+			int slotY,
+			Indicator indicator
+	) {
 		int fillColor = switch (indicator) {
 			case GREEN -> GREEN_COLOR;
 			case WHITE -> WHITE_COLOR;
 			case RED -> RED_COLOR;
 		};
-		int x0 = slot.x + 11;
-		int y0 = slot.y + 11;
+		int x0 = slotX + 11;
+		int y0 = slotY + 11;
 		graphics.fill(x0, y0, x0 + 5, y0 + 5, BORDER_COLOR);
 		graphics.fill(x0 + 1, y0 + 1, x0 + 4, y0 + 4, fillColor);
 	}
@@ -281,7 +296,7 @@ public final class ContainerIndicatorOverlay {
 		if (kind == null) {
 			return null;
 		}
-		if (kind == Kind.ENDER_CHEST && carried.is(Items.ENDER_CHEST)) {
+		if (ContainerInsert.isSameEnderChestPair(slotStack, carried)) {
 			return null;
 		}
 		if (screen instanceof CreativeModeInventoryScreen && kind == Kind.ENDER_CHEST) {
