@@ -31,7 +31,7 @@ import java.util.List;
 import java.util.Locale;
 
 public final class InventorySorter {
-	private static final KeyMapping.Category KEY_CATEGORY = KeyMapping.Category.register(
+	public static final KeyMapping.Category KEY_CATEGORY = KeyMapping.Category.register(
 			Identifier.fromNamespaceAndPath(NikmansInventoryTweaks.MOD_ID, "general")
 	);
 
@@ -42,6 +42,8 @@ public final class InventorySorter {
 
 	public interface ScreenAccess {
 		@Nullable Slot inventorytweaks$getHoveredSlot();
+
+		@Nullable Slot inventorytweaks$getSlotAt(double mouseX, double mouseY);
 
 		void inventorytweaks$clickSlot(Slot slot, int buttonNum, ContainerInput containerInput);
 	}

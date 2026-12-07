@@ -1,8 +1,10 @@
 package dev.nikman.inventorytweaks.gametest;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.nikman.inventorytweaks.config.ModConfig;
 import dev.nikman.inventorytweaks.config.ModConfigScreen;
 import dev.nikman.inventorytweaks.sort.InventorySorter;
+import dev.nikman.inventorytweaks.transfer.QuickItemTransfer;
 import dev.nikman.inventorytweaks.workstation.PortableWorkstation;
 import dev.nikman.inventorytweaks.workstation.WorkstationStrip.BackButton;
 import dev.nikman.inventorytweaks.workstation.WorkstationStrip.WorkstationButton;
@@ -13,15 +15,19 @@ import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.AnvilScreen;
+import net.minecraft.client.gui.screens.inventory.BrewingStandScreen;
 import net.minecraft.client.gui.screens.inventory.CartographyTableScreen;
 import net.minecraft.client.gui.screens.inventory.ContainerScreen;
 import net.minecraft.client.gui.screens.inventory.CraftingScreen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.client.gui.screens.inventory.FurnaceScreen;
 import net.minecraft.client.gui.screens.inventory.GrindstoneScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.gui.screens.inventory.LoomScreen;
 import net.minecraft.client.gui.screens.inventory.ShulkerBoxScreen;
 import net.minecraft.client.gui.screens.inventory.SmithingScreen;
+import net.minecraft.client.gui.screens.inventory.SmokerScreen;
 import net.minecraft.client.gui.screens.inventory.StonecutterScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
@@ -30,13 +36,21 @@ import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.inventory.AnvilMenu;
+import net.minecraft.world.inventory.BrewingStandMenu;
 import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.ContainerLevelAccess;
+import net.minecraft.world.inventory.FurnaceMenu;
 import net.minecraft.world.inventory.ShulkerBoxMenu;
+import net.minecraft.world.inventory.SimpleContainerData;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.inventory.SmokerMenu;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.PotionContents;
+import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.item.component.BundleContents;
 import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.level.block.Blocks;
@@ -68,6 +82,7 @@ public class InventoryTweaksClientGameTest implements FabricClientGameTest {
 			testAutoSortInventoryAndChest(context, singleplayer);
 			testRecursiveSurvivalPickBlock(context, singleplayer);
 			testAutoRefill(context, singleplayer);
+			testQuickItemTransfer(context, singleplayer);
 		} finally {
 			resetConfig();
 		}
@@ -1170,6 +1185,655 @@ public class InventoryTweaksClientGameTest implements FabricClientGameTest {
 		context.waitTicks(2);
 	}
 
+	private static void testQuickItemTransfer(
+			ClientGameTestContext context,
+			TestSingleplayerContext singleplayer
+	) {
+		singleplayer.getServer().runCommand("gamemode survival @a");
+		context.waitFor(client -> client.player != null && !client.player.hasInfiniteMaterials());
+
+		// 1. Chest: mouse wheel single-item pull/push, pull-back/push-back, and invertScrollDirection config.
+		SimpleContainer chest = new SimpleContainer(27);
+		chest.setItem(0, new ItemStack(Items.OAK_PLANKS, 10));
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			player.getInventory().setItem(9, new ItemStack(Items.COBBLESTONE, 10));
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+			player.openMenu(new SimpleMenuProvider(
+					(id, inv, p) -> ChestMenu.threeRows(id, inv, chest),
+					Component.literal("Quick Transfer Chest")
+			));
+		});
+		context.waitForScreen(ContainerScreen.class);
+		context.waitTicks(2);
+
+		// Scroll DOWN on chest slot 0 -> pulls 1 Oak Plank into player inventory.
+		hoverSlot(context, slot -> !(slot.container instanceof net.minecraft.world.entity.player.Inventory) && slot.getContainerSlot() == 0);
+		context.getInput().scroll(-1.0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getSlot(0).getItem().getCount() == 9);
+		context.waitTicks(2);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			assertSlot(chest.getItem(0), Items.OAK_PLANKS, 9, "chest after scroll down 1");
+			assertSlot(player.getInventory().getItem(10), Items.OAK_PLANKS, 1, "player received 1 Oak Plank");
+		});
+
+		// Without moving mouse off chest slot 0, scroll UP -> pushes 1 Oak Plank back into chest slot 0.
+		context.getInput().scroll(1.0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getSlot(0).getItem().getCount() == 10);
+		context.waitTicks(2);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			assertSlot(chest.getItem(0), Items.OAK_PLANKS, 10, "chest restored after scroll up push-back");
+			if (!player.getInventory().getItem(10).isEmpty()) {
+				throw new AssertionError("Expected player slot 10 to be empty after push-back");
+			}
+		});
+
+		// Hover player slot 9 (Cobblestone x10): scroll UP pushes 1 into chest, scroll DOWN pulls 1 back.
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 9);
+		context.getInput().scroll(1.0);
+		context.waitFor(client -> client.player != null && client.player.getInventory().getItem(9).getCount() == 9);
+		context.waitTicks(2);
+
+		singleplayer.getServer().runOnServer(server -> {
+			assertSlot(chest.getItem(1), Items.COBBLESTONE, 1, "chest received 1 Cobblestone on scroll up");
+		});
+
+		context.getInput().scroll(-1.0);
+		context.waitFor(client -> client.player != null && client.player.getInventory().getItem(9).getCount() == 10);
+		context.waitTicks(2);
+
+		// Invert scroll direction: scroll UP on chest now pulls into player inventory.
+		context.runOnClient(client -> {
+			ModConfig.get().invertScrollDirection = true;
+			ModConfig.save();
+		});
+		hoverSlot(context, slot -> !(slot.container instanceof net.minecraft.world.entity.player.Inventory) && slot.getContainerSlot() == 0);
+		context.getInput().scroll(1.0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getSlot(0).getItem().getCount() == 9);
+		context.waitTicks(2);
+		context.runOnClient(client -> {
+			ModConfig.get().invertScrollDirection = false;
+			ModConfig.save();
+		});
+
+		context.setScreen(() -> null);
+		context.waitForScreen(null);
+
+		// 2. Chest: Shift + Scroll moves all stacks of the same item type (leaves other types untouched).
+		SimpleContainer matchChest = new SimpleContainer(27);
+		matchChest.setItem(0, new ItemStack(Items.OAK_PLANKS, 10));
+		matchChest.setItem(1, new ItemStack(Items.DIRT, 5));
+		matchChest.setItem(4, new ItemStack(Items.OAK_PLANKS, 20));
+		matchChest.setItem(12, new ItemStack(Items.OAK_PLANKS, 30));
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+			player.openMenu(new SimpleMenuProvider(
+					(id, inv, p) -> ChestMenu.threeRows(id, inv, matchChest),
+					Component.literal("Shift Scroll Chest")
+			));
+		});
+		context.waitForScreen(ContainerScreen.class);
+		context.waitTicks(2);
+
+		hoverSlot(context, slot -> !(slot.container instanceof net.minecraft.world.entity.player.Inventory) && slot.getContainerSlot() == 0);
+		context.getInput().holdKey(InputConstants.KEY_LSHIFT);
+		try {
+			context.waitTick();
+			context.getInput().scroll(-1.0);
+			context.waitFor(client -> client.player != null && client.player.getInventory().getItem(9).getCount() == 60);
+			context.waitTicks(2);
+		} finally {
+			context.getInput().releaseKey(InputConstants.KEY_LSHIFT);
+		}
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			assertSlot(player.getInventory().getItem(9), Items.OAK_PLANKS, 60, "player merged all 60 Oak Planks");
+			assertSlot(matchChest.getItem(1), Items.DIRT, 5, "unrelated Dirt untouched in chest");
+			if (!matchChest.getItem(0).isEmpty() || !matchChest.getItem(4).isEmpty() || !matchChest.getItem(12).isEmpty()) {
+				throw new AssertionError("Expected all Oak Planks stacks to be pulled from chest");
+			}
+		});
+
+		// Shift + Scroll UP from player pushes all Oak Planks back into chest.
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 9);
+		context.getInput().holdKey(InputConstants.KEY_LSHIFT);
+		try {
+			context.waitTick();
+			context.getInput().scroll(1.0);
+			context.waitFor(client -> client.player != null && client.player.getInventory().getItem(9).isEmpty());
+			context.waitTicks(2);
+		} finally {
+			context.getInput().releaseKey(InputConstants.KEY_LSHIFT);
+		}
+
+		singleplayer.getServer().runOnServer(server -> {
+			assertSlot(matchChest.getItem(0), Items.OAK_PLANKS, 60, "chest received all 60 Oak Planks back");
+		});
+
+		context.setScreen(() -> null);
+		context.waitForScreen(null);
+
+		// 3. Chest: Shift + Left-Click Drag sweeps multiple different item types and locks side direction.
+		SimpleContainer dragChest = new SimpleContainer(27);
+		dragChest.setItem(0, new ItemStack(Items.APPLE, 4));
+		dragChest.setItem(1, new ItemStack(Items.STONE, 12));
+		dragChest.setItem(2, new ItemStack(Items.TORCH, 8));
+		dragChest.setItem(3, new ItemStack(Items.DIAMOND, 2));
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			player.getInventory().setItem(9, new ItemStack(Items.STICK, 5));
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+			player.openMenu(new SimpleMenuProvider(
+					(id, inv, p) -> ChestMenu.threeRows(id, inv, dragChest),
+					Component.literal("Drag Sweep Chest")
+			));
+		});
+		context.waitForScreen(ContainerScreen.class);
+		context.waitTicks(2);
+
+		hoverSlot(context, slot -> !(slot.container instanceof net.minecraft.world.entity.player.Inventory) && slot.getContainerSlot() == 0);
+		context.getInput().holdKey(InputConstants.KEY_LSHIFT);
+		context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		try {
+			context.waitTicks(2);
+			hoverSlot(context, slot -> !(slot.container instanceof net.minecraft.world.entity.player.Inventory) && slot.getContainerSlot() == 1);
+			hoverSlot(context, slot -> !(slot.container instanceof net.minecraft.world.entity.player.Inventory) && slot.getContainerSlot() == 2);
+			hoverSlot(context, slot -> !(slot.container instanceof net.minecraft.world.entity.player.Inventory) && slot.getContainerSlot() == 3);
+			// Intentionally cross into player inventory slot 9: direction lock must prevent pushing Stick back into chest!
+			hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 9);
+		} finally {
+			context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
+			context.getInput().releaseKey(InputConstants.KEY_LSHIFT);
+		}
+		context.waitTicks(3);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			for (int i = 0; i < 4; i++) {
+				if (!dragChest.getItem(i).isEmpty()) {
+					throw new AssertionError("Expected drag chest slot " + i + " to be swept empty, got " + dragChest.getItem(i));
+				}
+			}
+			assertSlot(player.getInventory().getItem(9), Items.STICK, 5, "player Stick untouched across drag boundary");
+			assertSlot(player.getInventory().getItem(10), Items.APPLE, 4, "swept Apple");
+			assertSlot(player.getInventory().getItem(11), Items.STONE, 12, "swept Stone");
+			assertSlot(player.getInventory().getItem(12), Items.TORCH, 8, "swept Torch");
+			assertSlot(player.getInventory().getItem(13), Items.DIAMOND, 2, "swept Diamond");
+		});
+
+		context.setScreen(() -> null);
+		context.waitForScreen(null);
+
+		// 4. Chest: Space + Left-Click on any item transfers whole inventory (Space alone / empty slot / hotbar do nothing + partial-fit overflow).
+		SimpleContainer spaceChest = new SimpleContainer(27);
+		spaceChest.setItem(0, new ItemStack(Items.STONE, 10));
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			player.getInventory().setItem(0, new ItemStack(Items.TORCH, 7));
+			player.getInventory().setItem(9, new ItemStack(Items.APPLE, 3));
+			player.getInventory().setItem(10, new ItemStack(Items.DIRT, 5));
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+			player.openMenu(new SimpleMenuProvider(
+					(id, inv, p) -> ChestMenu.threeRows(id, inv, spaceChest),
+					Component.literal("Space Transfer Chest")
+			));
+		});
+		context.waitForScreen(ContainerScreen.class);
+		context.waitTicks(2);
+
+		// Pressing Space alone (without clicking) must do nothing.
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 9);
+		context.getInput().pressKey(QuickItemTransfer.transferAllKey());
+		context.waitTicks(2);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			assertSlot(player.getInventory().getItem(9), Items.APPLE, 3, "Space alone without click must not transfer");
+		});
+
+		// Space + Left-Click on an EMPTY main inventory slot (11) must do nothing.
+		spaceClickSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 11);
+		context.waitTicks(2);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			assertSlot(player.getInventory().getItem(9), Items.APPLE, 3, "Space + click on empty slot must not transfer");
+		});
+
+		// Space + Left-Click on hotbar slot 0 must do nothing (hotbar untouched & cursor stays empty).
+		spaceClickSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 0);
+		context.waitTicks(2);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			assertSlot(player.getInventory().getItem(0), Items.TORCH, 7, "hotbar untouched on Space + click over hotbar");
+			assertSlot(player.getInventory().getItem(9), Items.APPLE, 3, "main inv untouched when Space + clicking hotbar");
+			if (!player.containerMenu.getCarried().isEmpty()) {
+				throw new AssertionError("Expected empty cursor after Space + clicking hotbar");
+			}
+		});
+
+		// Space + Left-Click on any main inventory item (slot 10 Dirt): moves Apple & Dirt to chest, leaves hotbar Torch untouched.
+		spaceClickSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 10);
+		context.waitFor(client -> client.player != null && client.player.getInventory().getItem(9).isEmpty() && client.player.getInventory().getItem(10).isEmpty());
+		context.waitTicks(2);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			assertSlot(player.getInventory().getItem(0), Items.TORCH, 7, "hotbar Torch untouched after Space + click push");
+			assertSlot(spaceChest.getItem(0), Items.STONE, 10, "chest Stone");
+			assertSlot(spaceChest.getItem(1), Items.APPLE, 3, "chest Apple");
+			assertSlot(spaceChest.getItem(2), Items.DIRT, 5, "chest Dirt");
+		});
+
+		// Space + Left-Click on any chest item (slot 2 Dirt): pulls all chest items into main inventory (9..35), hotbar (0..8) untouched.
+		spaceClickSlot(context, slot -> !(slot.container instanceof net.minecraft.world.entity.player.Inventory) && slot.getContainerSlot() == 2);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getSlot(0).getItem().isEmpty());
+		context.waitTicks(2);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			assertSlot(player.getInventory().getItem(0), Items.TORCH, 7, "hotbar slot 0 untouched");
+			for (int i = 1; i < 9; i++) {
+				if (!player.getInventory().getItem(i).isEmpty()) {
+					throw new AssertionError("Expected hotbar slot " + i + " to remain untouched by Space + click, got " + player.getInventory().getItem(i));
+				}
+			}
+			assertSlot(player.getInventory().getItem(9), Items.STONE, 10, "main inv Stone");
+			assertSlot(player.getInventory().getItem(10), Items.APPLE, 3, "main inv Apple");
+			assertSlot(player.getInventory().getItem(11), Items.DIRT, 5, "main inv Dirt");
+		});
+
+		// Overflow test: 5 stacks in chest, only 2 empty main inv slots (hotbar has empty slots) -> only 2 move, hotbar untouched.
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			for (int i = 9; i < 34; i++) {
+				player.getInventory().setItem(i, new ItemStack(Items.STICK, 1));
+			}
+			for (int i = 0; i < 5; i++) {
+				spaceChest.setItem(i, new ItemStack(Items.COBBLESTONE, 64));
+			}
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+		});
+		context.waitTicks(3);
+
+		spaceClickSlot(context, slot -> !(slot.container instanceof net.minecraft.world.entity.player.Inventory) && slot.getContainerSlot() == 0);
+		context.waitTicks(3);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			for (int i = 0; i < 9; i++) {
+				if (!player.getInventory().getItem(i).isEmpty()) {
+					throw new AssertionError("Expected hotbar slot " + i + " to stay empty on Space overflow");
+				}
+			}
+			assertSlot(player.getInventory().getItem(34), Items.COBBLESTONE, 64, "main inv slot 34 filled");
+			assertSlot(player.getInventory().getItem(35), Items.COBBLESTONE, 64, "main inv slot 35 filled");
+			assertSlot(spaceChest.getItem(2), Items.COBBLESTONE, 64, "overflow stack 2 remained in chest");
+			assertSlot(spaceChest.getItem(4), Items.COBBLESTONE, 64, "overflow stack 4 remained in chest");
+			if (!player.containerMenu.getCarried().isEmpty()) {
+				throw new AssertionError("Expected empty cursor after Space overflow");
+			}
+		});
+
+		context.setScreen(() -> null);
+		context.waitForScreen(null);
+
+		// 5. Special-slot container: Furnace (validity + fuel-before-material priority + result slot + Smoker).
+		SimpleContainer furnace = new SimpleContainer(3);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			player.getInventory().setItem(0, new ItemStack(Items.TORCH, 5));
+			player.getInventory().setItem(9, new ItemStack(Items.EGG, 16));
+			player.getInventory().setItem(10, new ItemStack(Items.OAK_LOG, 64));
+			player.getInventory().setItem(11, new ItemStack(Items.OAK_LOG, 32));
+			player.getInventory().setItem(12, new ItemStack(Items.COAL, 8));
+			player.getInventory().setItem(13, new ItemStack(Items.RAW_IRON, 10));
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+			player.openMenu(new SimpleMenuProvider(
+					(id, inv, p) -> new FurnaceMenu(id, inv, furnace, new SimpleContainerData(4)),
+					Component.literal("Test Furnace")
+			));
+		});
+		context.waitForScreen(FurnaceScreen.class);
+		context.waitTicks(2);
+
+		// Egg cannot go into fuel OR material (and must NOT jump to hotbar).
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 9);
+		context.getInput().scroll(1.0);
+		context.waitTicks(2);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			assertSlot(player.getInventory().getItem(9), Items.EGG, 16, "Egg rejected by Furnace");
+			if (!furnace.getItem(0).isEmpty() || !furnace.getItem(1).isEmpty()) {
+				throw new AssertionError("Expected Furnace to remain empty after pushing Egg");
+			}
+		});
+
+		// Scroll UP 1 Oak Log -> MUST go into Fuel slot (1), NOT Material slot (0)!
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 10);
+		context.getInput().scroll(1.0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getSlot(1).getItem().getCount() == 1);
+		context.waitTicks(2);
+		singleplayer.getServer().runOnServer(server -> {
+			assertSlot(furnace.getItem(1), Items.OAK_LOG, 1, "Furnace fuel received Oak Log first");
+			if (!furnace.getItem(0).isEmpty()) {
+				throw new AssertionError("Expected Furnace material slot to remain empty while fuel has space");
+			}
+		});
+
+		// Shift + Scroll UP Oak Log -> fills Fuel slot (1) to 64, then spills remaining 32 into Material slot (0)!
+		context.getInput().holdKey(InputConstants.KEY_LSHIFT);
+		try {
+			context.waitTick();
+			context.getInput().scroll(1.0);
+			context.waitFor(client -> client.player != null
+					&& client.player.containerMenu.getSlot(1).getItem().getCount() == 64
+					&& client.player.containerMenu.getSlot(0).getItem().getCount() == 32);
+			context.waitTicks(2);
+		} finally {
+			context.getInput().releaseKey(InputConstants.KEY_LSHIFT);
+		}
+		singleplayer.getServer().runOnServer(server -> {
+			assertSlot(furnace.getItem(1), Items.OAK_LOG, 64, "Furnace fuel filled to 64 Oak Logs");
+			assertSlot(furnace.getItem(0), Items.OAK_LOG, 32, "Furnace material received overflow 32 Oak Logs");
+		});
+
+		// Clear Material slot 0; pushing Coal when Fuel slot 1 is full must NOT put Coal into Material slot 0!
+		singleplayer.getServer().runOnServer(server -> furnace.setItem(0, ItemStack.EMPTY));
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getSlot(0).getItem().isEmpty());
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 12);
+		context.getInput().scroll(1.0);
+		context.waitTicks(2);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			assertSlot(player.getInventory().getItem(12), Items.COAL, 8, "Coal stays in player inv when fuel full");
+			if (!furnace.getItem(0).isEmpty()) {
+				throw new AssertionError("Coal must NOT spill into Furnace material slot");
+			}
+		});
+
+		// Push Raw Iron via Shift + Scroll UP -> goes into Material slot 0!
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 13);
+		context.getInput().holdKey(InputConstants.KEY_LSHIFT);
+		try {
+			context.waitTick();
+			context.getInput().scroll(1.0);
+			context.waitFor(client -> client.player != null && client.player.containerMenu.getSlot(0).getItem().is(Items.RAW_IRON));
+			context.waitTicks(2);
+		} finally {
+			context.getInput().releaseKey(InputConstants.KEY_LSHIFT);
+		}
+		singleplayer.getServer().runOnServer(server -> {
+			assertSlot(furnace.getItem(0), Items.RAW_IRON, 10, "Raw Iron inserted into Furnace material slot");
+			// Also populate FurnaceResultSlot (2) to verify Space pulls smelted output cleanly without touching hotbar.
+			furnace.setItem(2, new ItemStack(Items.IRON_INGOT, 5));
+		});
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getSlot(2).getItem().is(Items.IRON_INGOT));
+
+		spaceClickSlot(context, slot -> slot.index == 2);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getSlot(2).getItem().isEmpty());
+		context.waitTicks(2);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			if (!furnace.getItem(0).isEmpty() || !furnace.getItem(1).isEmpty() || !furnace.getItem(2).isEmpty()) {
+				throw new AssertionError("Expected Space over Furnace to empty all 3 furnace slots");
+			}
+			assertSlot(player.getInventory().getItem(0), Items.TORCH, 5, "hotbar Torch untouched on Furnace Space");
+			for (int i = 1; i < 9; i++) {
+				if (!player.getInventory().getItem(i).isEmpty()) {
+					throw new AssertionError("Expected hotbar slot " + i + " untouched on Furnace Space");
+				}
+			}
+		});
+
+		context.setScreen(() -> null);
+		context.waitForScreen(null);
+
+		// Smoker check: accepts Raw Beef in material, rejects Raw Iron, and Oak Log goes to fuel ONLY (not material).
+		SimpleContainer smoker = new SimpleContainer(3);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			player.getInventory().setItem(9, new ItemStack(Items.RAW_IRON, 5));
+			player.getInventory().setItem(10, new ItemStack(Items.BEEF, 6));
+			player.getInventory().setItem(11, new ItemStack(Items.OAK_LOG, 64));
+			player.getInventory().setItem(12, new ItemStack(Items.OAK_LOG, 10));
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+			player.openMenu(new SimpleMenuProvider(
+					(id, inv, p) -> new SmokerMenu(id, inv, smoker, new SimpleContainerData(4)),
+					Component.literal("Test Smoker")
+			));
+		});
+		context.waitForScreen(SmokerScreen.class);
+		context.waitTicks(2);
+
+		spaceClickSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 9);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getSlot(0).getItem().is(Items.BEEF));
+		context.waitTicks(2);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			assertSlot(smoker.getItem(0), Items.BEEF, 6, "Smoker accepted Raw Beef");
+			assertSlot(smoker.getItem(1), Items.OAK_LOG, 64, "Smoker accepted Oak Log as fuel");
+			assertSlot(player.getInventory().getItem(9), Items.RAW_IRON, 5, "Smoker rejected Raw Iron");
+			assertSlot(player.getInventory().getItem(12), Items.OAK_LOG, 10, "Smoker did not spill extra Oak Log into material");
+		});
+
+		context.setScreen(() -> null);
+		context.waitForScreen(null);
+
+		// 6. Special-slot container: Brewing Stand (Blaze Powder prioritizes Fuel slot 4 over Ingredient slot 3).
+		SimpleContainer brewing = new SimpleContainer(5);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			player.getInventory().setItem(9, new ItemStack(Items.EGG, 4));
+			player.getInventory().setItem(10, new ItemStack(Items.BLAZE_POWDER, 64));
+			player.getInventory().setItem(11, new ItemStack(Items.BLAZE_POWDER, 10));
+			player.getInventory().setItem(12, PotionContents.createItemStack(Items.POTION, Potions.WATER));
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+			player.openMenu(new SimpleMenuProvider(
+					(id, inv, p) -> new BrewingStandMenu(id, inv, brewing, new SimpleContainerData(4)),
+					Component.literal("Test Brewing Stand")
+			));
+		});
+		context.waitForScreen(BrewingStandScreen.class);
+		context.waitTicks(2);
+
+		spaceClickSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 9);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getSlot(4).getItem().is(Items.BLAZE_POWDER));
+		context.waitTicks(2);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			assertSlot(player.getInventory().getItem(9), Items.EGG, 4, "Brewing Stand rejected Egg");
+			assertSlot(brewing.getItem(4), Items.BLAZE_POWDER, 64, "Brewing Stand fuel filled first");
+			assertSlot(brewing.getItem(3), Items.BLAZE_POWDER, 10, "Brewing Stand ingredient received overflow Blaze Powder");
+			assertSlot(brewing.getItem(0), Items.POTION, 1, "Brewing Stand potion slot received Water Bottle");
+		});
+
+		context.setScreen(() -> null);
+		context.waitForScreen(null);
+
+		// 7. Bundle & Shulker Box edge cases: non-empty Bundle scroll preserved, Shift+Scroll moves Bundle intact, Shulker rejects Shulker.
+		SimpleContainer bundleChest = new SimpleContainer(27);
+		ItemStack filledBundle = new ItemStack(Items.BUNDLE);
+		filledBundle.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(List.of(
+				new ItemStackTemplate(Items.APPLE, 4),
+				new ItemStackTemplate(Items.STONE, 8)
+		)));
+		bundleChest.setItem(0, filledBundle);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+			player.openMenu(new SimpleMenuProvider(
+					(id, inv, p) -> ChestMenu.threeRows(id, inv, bundleChest),
+					Component.literal("Bundle Chest")
+			));
+		});
+		context.waitForScreen(ContainerScreen.class);
+		context.waitTicks(2);
+
+		// Plain scroll on non-empty Bundle must preserve vanilla Bundle item selection (Bundle stays in chest).
+		hoverSlot(context, slot -> !(slot.container instanceof net.minecraft.world.entity.player.Inventory) && slot.getContainerSlot() == 0);
+		context.getInput().scroll(-1.0);
+		context.waitTicks(2);
+		singleplayer.getServer().runOnServer(server -> {
+			assertSlot(bundleChest.getItem(0), Items.BUNDLE, 1, "non-empty Bundle stays in chest on plain scroll");
+		});
+
+		// Shift + Scroll DOWN moves the non-empty Bundle intact into player inventory (neither extracting nor losing items).
+		context.getInput().holdKey(InputConstants.KEY_LSHIFT);
+		try {
+			context.waitTick();
+			context.getInput().scroll(-1.0);
+			context.waitFor(client -> client.player != null && client.player.getInventory().getItem(9).is(Items.BUNDLE));
+			context.waitTicks(2);
+		} finally {
+			context.getInput().releaseKey(InputConstants.KEY_LSHIFT);
+		}
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			ItemStack moved = player.getInventory().getItem(9);
+			assertSlot(moved, Items.BUNDLE, 1, "Bundle moved to player inventory");
+			BundleContents contents = moved.get(DataComponents.BUNDLE_CONTENTS);
+			if (contents == null || contents.size() != 2) {
+				throw new AssertionError("Expected Bundle contents intact after transfer, got " + contents);
+			}
+		});
+
+		context.setScreen(() -> null);
+		context.waitForScreen(null);
+
+		// Shulker Box container rejects Shulker Box item cleanly without cursor leak.
+		SimpleContainer shulkerInv = new SimpleContainer(27);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			player.getInventory().setItem(9, new ItemStack(Items.SHULKER_BOX));
+			player.getInventory().setItem(10, new ItemStack(Items.DIAMOND, 3));
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+			player.openMenu(new SimpleMenuProvider(
+					(id, inv, p) -> new ShulkerBoxMenu(id, inv, shulkerInv),
+					Component.literal("Shulker Guard")
+			));
+		});
+		context.waitForScreen(ShulkerBoxScreen.class);
+		context.waitTicks(2);
+
+		spaceClickSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 9);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getSlot(0).getItem().is(Items.DIAMOND));
+		context.waitTicks(2);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			assertSlot(player.getInventory().getItem(9), Items.SHULKER_BOX, 1, "Shulker Box rejected by Shulker Box container");
+			assertSlot(shulkerInv.getItem(0), Items.DIAMOND, 3, "Diamond accepted by Shulker Box container");
+			if (!player.containerMenu.getCarried().isEmpty()) {
+				throw new AssertionError("Expected empty cursor after Shulker Box transfer");
+			}
+		});
+
+		context.setScreen(() -> null);
+		context.waitForScreen(null);
+
+		// 8. Constraint: Crafting interfaces unsupported & Anvil text box captures Space.
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			player.getInventory().clearContent();
+			player.getInventory().setItem(0, new ItemStack(Items.CRAFTING_TABLE));
+			player.getInventory().setItem(9, new ItemStack(Items.OAK_PLANKS, 16));
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+			PortableWorkstation.CRAFTING_TABLE.open(player);
+		});
+		context.waitForScreen(CraftingScreen.class);
+		context.waitTicks(2);
+
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 9);
+		context.getInput().scroll(1.0);
+		context.waitTicks(2);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			assertSlot(player.getInventory().getItem(9), Items.OAK_PLANKS, 16, "Crafting Table must NOT quick-transfer");
+		});
+
+		context.setScreen(() -> null);
+		context.waitForScreen(null);
+
+		// Anvil rename box focused: pressing Space while hovering player inventory must NOT trigger transfer.
+		BlockPos[] anvilPos = new BlockPos[1];
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			anvilPos[0] = player.blockPosition().offset(0, 0, 1);
+			player.level().setBlockAndUpdate(anvilPos[0], Blocks.ANVIL.defaultBlockState());
+			player.getInventory().clearContent();
+			player.getInventory().setItem(9, new ItemStack(Items.DIAMOND_SWORD));
+			player.getInventory().setItem(10, new ItemStack(Items.IRON_INGOT, 4));
+			dev.nikman.inventorytweaks.refill.AutoRefill.syncSnapshot(player);
+			player.openMenu(new SimpleMenuProvider(
+					(id, inv, p) -> new AnvilMenu(id, inv, ContainerLevelAccess.create(player.level(), anvilPos[0])),
+					Component.literal("Test Anvil")
+			));
+		});
+		context.waitForScreen(AnvilScreen.class);
+		context.waitTicks(2);
+
+		// Put sword into Anvil slot 0 via scroll UP (makes Anvil rename EditBox editable & focused!).
+		hoverSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 9);
+		context.getInput().scroll(1.0);
+		context.waitFor(client -> client.player != null && client.player.containerMenu.getSlot(0).getItem().is(Items.DIAMOND_SWORD));
+		context.waitTicks(2);
+
+		// Now with rename box focused/editable, Space + Left-Click must NOT bulk-transfer (acts as normal click).
+		spaceClickSlot(context, slot -> slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 10);
+		context.waitTicks(2);
+		// Put carried Iron Ingot back if normal click picked it up, and confirm Anvil slot 1 remained empty.
+		context.runOnClient(client -> {
+			AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) client.gui.screen();
+			if (!screen.getMenu().getCarried().isEmpty()) {
+				for (Slot slot : screen.getMenu().slots) {
+					if (slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 10) {
+						((dev.nikman.inventorytweaks.sort.InventorySorter.ScreenAccess) screen).inventorytweaks$clickSlot(
+								slot, 0, net.minecraft.world.inventory.ContainerInput.PICKUP
+						);
+						break;
+					}
+				}
+			}
+		});
+		context.waitTicks(2);
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = getSinglePlayer(server);
+			assertSlot(player.getInventory().getItem(10), Items.IRON_INGOT, 4, "Anvil EditBox captured Space + Click");
+			if (!player.containerMenu.getSlot(1).getItem().isEmpty()) {
+				throw new AssertionError("Expected Anvil slot 1 to remain empty when EditBox captures Space");
+			}
+			player.level().setBlockAndUpdate(anvilPos[0], Blocks.AIR.defaultBlockState());
+		});
+
+		context.setScreen(() -> null);
+		context.waitForScreen(null);
+	}
+
+	private static void spaceClickSlot(ClientGameTestContext context, java.util.function.Predicate<Slot> matcher) {
+		hoverSlot(context, matcher);
+		context.getInput().holdKey(QuickItemTransfer.transferAllKey());
+		try {
+			context.waitTick();
+			context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		} finally {
+			context.getInput().releaseKey(QuickItemTransfer.transferAllKey());
+		}
+	}
+
 	private static void hoverSlot(ClientGameTestContext context, java.util.function.Predicate<Slot> matcher) {
 		double[] coords = context.computeOnClient(client -> {
 			if (!(client.gui.screen() instanceof AbstractContainerScreen<?> screen)) {
@@ -1259,6 +1923,7 @@ public class InventoryTweaksClientGameTest implements FabricClientGameTest {
 
 	private static void resetConfig() {
 		ModConfig config = ModConfig.get();
+		config.invertScrollDirection = false;
 		config.inventoryWorkstations = false;
 		config.maxContainerDepth = 0;
 		config.sourceInventory = true;

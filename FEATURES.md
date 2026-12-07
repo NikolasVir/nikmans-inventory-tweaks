@@ -21,21 +21,27 @@ vanilla clients using default search options, while client syncs
 
 ## 2. Quick Item Transfer
 
-*Status:* `Planned`
+*Status:* `Done`
+
+*Scope:* Client-only (uses standard vanilla container slot clicks, works on
+vanilla servers).
 
 - **Mouse Wheel:** Down pulls items into the player inventory; up pushes items
   away from it (direction invertible in config):
-  - **Scroll:** 1 item at a time from the hovered stack.
+  - **Scroll:** 1 item at a time from the hovered stack (preserves vanilla
+    scroll selection on non-empty Bundles).
   - **`Shift` + Scroll:** All items of the same type as the hovered slot from
     that container.
 - **`Shift` + Left-Click Drag:** Sweep across slots to quick-move multiple
   stacks (including different item types) in one motion.
-- **`Space` (configurable):** Moves the entire hovered inventory (or as much as
-  fits) into the receiving inventory (hotbar untouched).
-- Supports all containers, including special-slot blocks (e.g. Furnaces):
+- **`Space` + Left-Click (configurable key):** Click any item while holding
+  `Space` to move that entire inventory (or as much as fits) into the receiving
+  inventory (hotbar untouched; ignored while typing in text fields).
+- Supports all containers, including special-slot blocks (e.g. Furnaces,
+  Smokers, Blast Furnaces, Brewing Stands):
   - Only inserts valid items for each slot (e.g. an egg cannot go into fuel).
   - Prioritizes fuel over material when an item fits both (e.g. logs go into
-    fuel first, then material).
+    fuel first, then material; blaze powder into brewing fuel first).
 - **Constraint:** Does not support crafting interfaces.
 
 ## 3. In-Inventory Container UI

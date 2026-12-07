@@ -13,5 +13,6 @@
   "config.nikmans-inventory-tweaks.option.sourceShulkerBoxes": "Search Shulker Boxes",
   "config.nikmans-inventory-tweaks.option.sourceEnderChest": "Search Ender Chest",
   "key.category.nikmans-inventory-tweaks.general": "Nikman's Inventory Tweaks",
-  "key.nikmans-inventory-tweaks.sort": "Sort Inventory"
+  "key.nikmans-inventory-tweaks.sort": "Sort Inventory",
+  "key.nikmans-inventory-tweaks.transfer_all": "Transfer All Items"
 }

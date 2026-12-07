@@ -27,6 +27,11 @@ public abstract class AbstractContainerScreenMixin implements WorkstationStrip.C
 	@Shadow
 	protected abstract void slotClicked(Slot slot, int slotId, int buttonNum, ContainerInput containerInput);
 
+	@Shadow
+	private @Nullable Slot getHoveredSlot(double x, double y) {
+		throw new AssertionError();
+	}
+
 	@Override
 	public int inventorytweaks$getLeftPos() {
 		return this.leftPos;
@@ -40,6 +45,11 @@ public abstract class AbstractContainerScreenMixin implements WorkstationStrip.C
 	@Override
 	public @Nullable Slot inventorytweaks$getHoveredSlot() {
 		return this.hoveredSlot;
+	}
+
+	@Override
+	public @Nullable Slot inventorytweaks$getSlotAt(double mouseX, double mouseY) {
+		return this.getHoveredSlot(mouseX, mouseY);
 	}
 
 	@Override

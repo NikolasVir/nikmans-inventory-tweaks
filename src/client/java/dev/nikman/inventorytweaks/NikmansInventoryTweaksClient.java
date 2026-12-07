@@ -3,6 +3,7 @@ package dev.nikman.inventorytweaks;
 import dev.nikman.inventorytweaks.config.ModConfig;
 import dev.nikman.inventorytweaks.network.ClientNetworking;
 import dev.nikman.inventorytweaks.sort.InventorySorter;
+import dev.nikman.inventorytweaks.transfer.QuickItemTransfer;
 import dev.nikman.inventorytweaks.workstation.WorkstationStrip;
 import net.fabricmc.api.ClientModInitializer;
 
@@ -13,5 +14,6 @@ public class NikmansInventoryTweaksClient implements ClientModInitializer {
 		ClientNetworking.register();
 		WorkstationStrip.register();
 		InventorySorter.register();
+		QuickItemTransfer.register();
 	}
 }
